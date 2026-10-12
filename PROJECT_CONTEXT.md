@@ -1,0 +1,1222 @@
+# PROJECT_CONTEXT.md
+
+**Single source of truth for WayShare.** Hand this file to an AI assistant or a new developer
+instead of re-explaining the project.
+
+- **Last updated:** 2026-10-12
+- **Sources:** the specification documents (see §12), the backend source tree, `db.sqlite3`.
+- **Precedence:** this file beats `README.md`, `REQUIREMENTS.md`, `ARCHITECTURE.md`,
+  `DECISIONS.md` and `CHANGELOG.md`. Those are short focused views of what is here.
+
+> **Labels used throughout.** `CONFIRMED` = stated in a specification document or verified in
+> code. `NOT PROVIDED` / `UNKNOWN` / `NEEDS CONFIRMATION` = nobody has decided it. Suggestions
+> in §22 are suggestions, not requirements.
+
+---
+
+> **Two standing notes.**
+>
+> **1. This file is the WayShare v1 specification** — the final, complete statement of
+> requirements, confirmed by the user 2026-10-04. `E:\Life\ws\documents\` holds a copy of these six files,
+> the phase-1 prototype (reference for screens, copy and the cost-share cap) and
+> `WayShare_MVP final phase1.docx`, the plain-English product document, rewritten to match v1 on
+> 2026-10-12 (§12.1). Where anything differs from this file, this file wins.
+>
+> **2. The code in `apps/accounts/` is throwaway scaffolding.** The `User` model, the
+> `all_users` view and the current URLs were written to get Django running and **will be
+> replaced** by the real phase 0 build. Treat them as a starting point, not as code to
+> preserve (§11).
+
+---
+
+## 1. PROJECT OVERVIEW
+
+| | |
+|---|---|
+| **Name** | WayShare |
+| **Backend** | `wayshare_backend` (Django) |
+| **Market** | United Kingdom only |
+| **Launch corridor** | London ↔ Manchester |
+| **Stage** | Phase 0 (Foundations), in progress |
+| **Version control** | git. Public GitHub repo, pushed manually by Waseem. `docs/` is gitignored |
+| **Backend developer** | Waseem (Python, Django + DRF) |
+| **Frontend** | Separate repository, separate developer — out of scope here |
+
+### Purpose
+
+WayShare connects people making intercity journeys in the UK with people who need to travel
+the same route, and later with people who need to send a parcel. Drivers already making a
+journey offer their empty seats on a **cost-sharing basis**; passengers pay a share of the
+running cost, well below coach or rail. One verified account can both travel and drive.
+
+**Not a taxi service, not a courier.** That is a legal position (§9.1), not just marketing.
+
+### Problems solved
+
+1. **Travel.** Intercity rail and coach is expensive for budget travellers, while drivers make
+   the same journeys alone paying full fuel costs.
+2. **Parcels** (phase 4). Courier cost for a small item can exceed the item's value, while
+   thousands of cars make the journey daily with empty boot space.
+
+**Core gap:** ride-sharing apps ignore parcels; couriers ignore empty vehicle space. WayShare
+connects both sides of the same unused capacity.
+
+### Users, in launch order
+
+1. **Drivers making regular intercity journeys** — commuters, students, people visiting family.
+   They want to offset fuel, not turn professional. **Supply first:** without them there is
+   nothing to book.
+2. **Students and budget travellers** on the launch corridor — price-sensitive, repeat the same
+   route.
+3. **Parcel senders** (phase 4), including diaspora communities already using informal networks.
+
+### The pitch, sayable without notes
+
+> WayShare connects people making intercity journeys in the UK with people who need to travel
+> the same route, and later with people who need to send a parcel. Drivers already making a
+> journey offer their empty seats on a cost-sharing basis; passengers pay a share of the
+> running cost, well below coach or rail. Every user is one verified account that can both
+> travel and drive. The product is not a taxi service and not a courier — it is a way for
+> ordinary people to share capacity they already have.
+
+---
+
+## 2. PROJECT REQUIREMENTS
+
+### 2.1 The phase model (CONFIRMED — the spine of the project)
+
+| Phase | Ships | Live to | Money |
+|---|---|---|---|
+| 0 | Foundations: company, hosting, **full schema**, auth, design system, API contract | nobody | — |
+| 1 | Rides: post a trip, book a seat, travel, confirm | invite only | cash, recorded |
+| 2 | Trust & compliance: verification, reviews, reporting, terms, accessibility | **public, one corridor** | cash, recorded |
+| 3 | Payments: Stripe, hold & release, commission, refunds | public | held, commission |
+| 4 | Parcels: boot space, photo handoff, receiver PIN, disputes | public | held, commission |
+| 5 | Hybrid trips, messaging, ID verification, more corridors | public | held, commission |
+| 6 | Mobile apps, matching, scale | public | held, commission |
+
+**Why rides before parcels.** The parcel trust model *is* held payment — photo, receiver
+confirmation, funds released. Remove held payment and the promise is empty. Payments arrive in
+phase 3, so parcels before that get built twice. Parcels also carry a heavier legal load: no
+cost-sharing relief exists for goods. Rides work on cash because of the UK cost-sharing basis.
+
+**Accepted consequence:** phases 1 and 2 earn nothing. Revenue starts in phase 3.
+
+**Timing:** week numbers are deliberately **NOT PROVIDED**. The order and the gates are fixed;
+estimates are not, because an invented one becomes fiction to feel behind against.
+
+### 2.2 Phase scope
+
+Full checklists live in `REQUIREMENTS.md`. Summary, with the **deliberately out** list — which
+matters more, because it is what stops six things shipping at forty per cent:
+
+| Phase | In | Deliberately out | Done when |
+|---|---|---|---|
+| **0** | Company + ICO fee; UK/EEA hosting + Postgres; repo, CI, 3 environments, error tracking; **the entire schema**; real auth; design system; committed OpenAPI; auth seam decided; `docker compose`; `AuditLog`; seed script | Every user-facing feature; anything to do with money; admin tooling; tests beyond auth | Empty app deployed at the real domain, register + log in works, both developers push without conflicts |
+| **1** | Register/login/profile with **18+**; add vehicle; post a trip; **cost-share cap, client and server**; browse, request a seat; accept/decline; **contact details only on acceptance**; cancel either side with a reason; **both sides confirm completion and the cash amount**; 5 transactional emails | Payments; reviews; ID and phone verification; parcels; in-app messaging; push; filters beyond route + date; admin console | Five real journeys posted, booked, travelled and confirmed by both sides with no intervention, and nobody had to ask how anything worked |
+| **2** | Phone verification by SMS; DVLA licence share code; MOT + tax checks from the registration; timestamped driver declarations; two-way reviews; report/block/suspend; ToS, privacy, cookies, prohibited conduct; OSA risk assessment + complaints route; **WCAG 2.2 AA**; account deletion + export; minimal admin console | Payments (still cash); ID document/selfie verification; parcels; more corridors; messaging | A stranger can register, verify, be checked as a driver, post or book, travel, review and report — and you can suspend an account and answer a report the same day |
+| **3** | Stripe Connect; charge → hold → release; written cancellation policy as refunds; commission; cap enforced server side; reconcilable ledger + receipts; HMRC platform-reporting readiness; "held securely", never "escrow" | Parcels; wallets or stored balances; subscriptions; promo credit | Money moved end to end, a cancellation refunded correctly, one dispute resolved, ledger balances against Stripe |
+| **4** | Boot-space browsing; prohibited-items declaration per parcel; collection + delivery photos; **receiver PIN releases payment**; status timeline; human dispute process with a filing window; value cap; insurance declarations; exclude vehicles >3,500 kg | Live GPS tracking; automated fraud detection; own insurance; cross-border | Ten parcels delivered and confirmed, one dispute resolved from photo evidence alone |
+| **5** | Passenger + parcel on one trip, priced separately; in-app messaging; ID + selfie verification; notification preferences; Birmingham, Leeds, Glasgow; saved/recurring routes | — | A driver completed one journey carrying both, paid correctly for both |
+| **6** | React Native apps, route matching, payout statements, referrals, bulk sending | — | Let real usage choose the list |
+
+**Gates.** Phase 1 is invite-only: no verification, no reporting route, no terms.
+**Phase 2 is the public launch gate — do not market before it is finished.**
+
+### 2.3 Non-functional requirements
+
+| Area | Requirement | Phase | Status |
+|---|---|---|---|
+| Accessibility | WCAG 2.2 AA from the first component — keyboard access, visible focus, real labels, 4.5:1 contrast, semantic headings. Equality Act 2010 makes AA the defensible target | 0 build / 2 audit | NOT STARTED |
+| Data residency | App and database in UK or EEA, chosen deliberately | 0 | NOT STARTED |
+| Security | See §8.5 — consolidated | 0 onward | **PARTIALLY VIOLATED** |
+| Money | Integer pence everywhere, never float | all | N/A yet |
+| Time | `timestamptz` UTC, `USE_TZ=True`, no naive datetimes | all | `USE_TZ=True` ✓ |
+| Concurrency | Seat acceptance transactional with a row lock | 1 | NOT STARTED |
+| Auditability | `AuditLog` on every state transition | 0 | NOT STARTED |
+| Observability | Error tracking; every email send logged against the booking | 0 / 1 | NOT STARTED |
+| Scalability | Explicitly **not** a phase 0–5 concern | 6 | — |
+
+### 2.4 Constraints
+
+**Legal — these shape the product, not just the terms:**
+
+- Passenger carriage must stay within the **UK cost-sharing basis**: contributions must not
+  exceed the running costs of the journey, and the driver must not profit. Within that, no
+  taxi, private hire or PSV operator licensing is engaged.
+- The product **must not let** a driver price above running cost.
+- **18+ only**, enforced at registration — removes a large tier of children's-risk duties.
+- Reviews and profiles make WayShare a **user-to-user service under the Online Safety Act
+  2023**: documented risk assessment, terms, working complaints route with a human behind it.
+- **Fake reviews are specifically prohibited under UK consumer law**, enforcement is active.
+  Reviews cannot be seeded, written in-house or incentivised. An empty section is fine.
+- Holding customer funds yourself is a **regulated activity** — Stripe holds everything.
+- Goods vehicle operator's licence threshold: **3,500 kg gross plated weight** (phase 4).
+
+**Team:** Waseem builds the backend (Django + DRF). The frontend lives in a separate repository with its own developer and is out of scope for this repo.
+
+**Scope:** one corridor at launch. Every screen is built for many routes; only the marketing is
+narrow. "If it is not in the current phase's in-scope column, it does not get a screen."
+
+---
+
+## 3. CURRENT TECHNOLOGY STACK
+
+Verified 2026-10-04, after phase 0 step 1; auth rows updated 2026-10-12.
+
+| Area | Technology | Version | Status | Notes |
+|---|---|---|---|---|
+| Backend | Django | 6.1.1 | **IN USE** | `settings.py` docstring says "Django 5.0" — that is `startproject` boilerplate |
+| API | Django REST Framework | 3.18.1 | **IN USE** | Session auth, `IsAuthenticated` by default; generic class-based views + per-use serializers |
+| Language | Python | 3.14.7 | IN USE | |
+| API contract | drf-spectacular | 0.30.0 | **IN USE** | `openapi.json` generated and committed (register, login, logout) |
+| Config | django-environ | 0.14.0 | **IN USE** | Reads `.env`; `SECRET_KEY` has no default |
+| Database (now) | SQLite | bundled | **INTERIM** | Fallback while `DATABASE_URL` is unset |
+| Database (target) | PostgreSQL | UNKNOWN | **NEXT STEP** | Local via docker compose; `psycopg` 3.3.6 installed |
+| Frontend | Next.js / React | UNKNOWN | **NOT STARTED** | No frontend code exists |
+| Frontend types | openapi-typescript | — | NOT STARTED | Generated from committed `openapi.json` |
+| Design system | CSS tokens + 12 components | — | **PROTOTYPED** | In the prototype HTML, ready to port |
+| Auth | Django sessions + Argon2 | — | **PARTIAL** | Custom `User`, Argon2, register/login/logout done; current user, change and reset password not yet |
+| Payments | Stripe Connect | — | PLANNED (phase 3) | |
+| Infrastructure | Docker / compose | — | **NOT STARTED** | Waseem installs Docker when the Postgres step arrives |
+| Cloud | UK or EEA region | — | **NOT CHOSEN** | Spec names Vercel EU region or AWS `eu-west-2` as examples |
+| CI/CD | — | — | **NOT STARTED** | Must regenerate TS types and fail on a stale client |
+| Version control | git | — | **IN USE** | Public GitHub repo; `docs/` gitignored |
+| Error tracking | — | — | **NOT CHOSEN** | |
+| Background jobs | Celery + Redis, or lighter | — | **NOT CHOSEN** | Needed from phase 1 |
+| Transactional email | — | — | **NOT CHOSEN** | |
+| Routing/distance API | — | — | **NOT CHOSEN** | Drives `distance_miles` → the cost-share cap. Phase 1 critical path |
+| SMS | — | — | **NOT CHOSEN** | Phase 2 phone verification |
+| File storage | — | — | **NOT CHOSEN** | Phase 4 handoff photos |
+| AI/LLM | **None** | — | N/A | No AI component in this project |
+| Testing | Django `TestCase` | bundled | **NOT STARTED** | `tests.py` is the empty stub |
+
+**Installed** — `requirements.txt` in the project, direct dependencies only, pinned:
+`Django==6.1.1`, `djangorestframework==3.18.1`, `drf-spectacular==0.30.0`,
+`django-environ==0.14.0`, `argon2-cffi==25.1.0`, `psycopg[binary]==3.3.6`. Installed in
+`E:\Life\ws\start\myenv`.
+
+---
+
+## 4. PROJECT ARCHITECTURE
+
+Target architecture — **not yet built**. Diagrams and detail in `ARCHITECTURE.md`.
+
+```mermaid
+graph TD
+    B[Browser] -->|same-site session cookie| W[Next.js app - frontend repo]
+    W -->|server-side fetch, no CORS| A[Python API - this repo - Django + DRF]
+    A --> DB[(PostgreSQL - UK or EEA)]
+    A --> Q[Background jobs: email + request expiry]
+    A -.phase 3.-> S[Stripe Connect]
+    A -.phase 2.-> G[DVLA share code + DVSA MOT + DVLA vehicle APIs]
+    A -.phase 4.-> ST[Photo storage]
+    A -->|drf-spectacular| O[openapi.json - committed]
+    O -->|openapi-typescript| T[Generated TS types]
+    T --> W
+    M[Phase 6: React Native] -.direct.-> A
+```
+
+### The Next.js ↔ Python seam
+
+Two languages means no shared schema package, so the contract lives where both sides read it.
+
+**OpenAPI, generated from Python, committed to the repo.** The Python models are the single
+source of truth for every request and response shape. The frontend generates its TypeScript
+types from that file — **nobody hand-writes a type on the frontend**. A contract change becomes
+a PR diff instead of a runtime surprise. Regenerate in CI so a stale client fails the build.
+
+**Auth across two origins — NOT CONFIRMED (§20 Q2):**
+
+1. **Next.js as a thin proxy** (spec's recommendation for phases 1–5). Browser talks only to
+   the Next.js origin; route handlers forward server-side. No CORS, simple same-site session
+   cookie, no tokens in client JS. Phase 6 mobile apps still call Python directly.
+2. **Browser straight to Python.** One parent domain (`www.` + `api.`) so a parent-scoped
+   cookie stays same-site; CORS with credentials.
+
+Either way, **sessions and password hashing live in Python. Do not implement auth twice.**
+
+### The rule that holds it together
+
+> **No business logic in the Next.js layer.** The cost-share cap is the test case: the frontend
+> shows the limit live as the driver types, but **Python decides whether a fare is allowed**.
+> If the rule exists in two places it will eventually differ, and the copy that matters legally
+> is the one on the server.
+
+### Current actual architecture
+
+One Django project with DRF and drf-spectacular wired, one app, a SQLite file (until
+Postgres), no API endpoints yet. No frontend, no external services, no jobs, no deployment.
+
+---
+
+## 5. PROJECT STRUCTURE
+
+```text
+E:\Life\ws\
+├── documents/                         # copy of docs/ + prototype + product .docx — §12.1
+└── start\
+    ├── myenv/                         # Python 3.14.7 virtualenv
+    └── wayshare_backend/   (below)
+
+E:\Life\ws\start\
+└── wayshare_backend/                  # Django project root — the public backend repo
+    ├── db.sqlite3                     # interim, gitignored
+    ├── manage.py
+    ├── requirements.txt               # direct dependencies, pinned
+    ├── openapi.json                   # generated by drf-spectacular, committed
+    ├── .gitignore
+    ├── .env                           # local secrets — gitignored, never committed
+    ├── .env.example                   # template for .env
+    ├── README.md                      # public front page
+    ├── docs/                          # the v1 specification — PRIVATE, gitignored
+    │   └── PROJECT_CONTEXT.md (this file)  REQUIREMENTS.md  ARCHITECTURE.md  DECISIONS.md  CHANGELOG.md
+    ├── apps/                          # __init__.py present
+    │   └── accounts/                  # SCAFFOLDING User model — to be replaced (§11)
+    │       ├── models.py managers.py serializers.py views.py urls.py admin.py apps.py tests.py
+    │       └── migrations/0001_initial.py
+    └── wayshare_backend/
+        └── settings.py urls.py wsgi.py asgi.py
+```
+
+**Repo shape (CONFIRMED 2026-10-07):** this folder is its own **public** backend repository.
+The Next.js frontend is a **separate repository** with its own developer. The committed
+`openapi.json` here is the contract the frontend generates its types from. `docs/` is
+**gitignored** — internal and never pushed.
+
+---
+
+## 6. DATABASE
+
+**Current:** SQLite. **Target:** PostgreSQL in a UK/EEA region.
+
+### 6.1 What exists
+
+Tables: `accounts_user`, `accounts_user_groups`, `accounts_user_user_permissions`, plus Django's
+`auth_*`, `django_migrations`, `django_content_type`, `django_session`, `django_admin_log`.
+
+Migrations applied 2026-09-22 01:27: `contenttypes` 0001–0002, `auth` 0001–0012,
+`accounts.0001_initial`, `admin` 0001–0003, `sessions` 0001.
+
+**Data:** one row — superuser `codepyth@gmail.com`, `is_staff=1`, `driver_enabled=0`.
+
+### 6.2 `accounts.User` — IMPLEMENTED
+
+`AbstractBaseUser` + `PermissionsMixin`, `USERNAME_FIELD="email"`, `REQUIRED_FIELDS=["name"]`.
+
+| Field | Type | Phase | Notes |
+|---|---|---|---|
+| `id` | UUID PK, `default=uuid.uuid4`, `editable=False` | 0 | ✓ |
+| `password`, `last_login` | inherited | 0 | Argon2; PBKDF2 kept only to verify old hashes (§8.3) |
+| `is_superuser`, `groups`, `user_permissions` | inherited | — | ✓ |
+| `email` | EmailField, unique | 0 | Lowercased in the manager |
+| `name` | CharField(120) | 1 | ✓ |
+| `phone` | CharField(20), blank | 1 | Spec requires **E.164**; no validator |
+| `driver_enabled` | Boolean, default False | 1 | A capability, **not a role** |
+| `is_adult_confirmed` | Boolean, default False | 1 | 18+ gate; must be `true` at registration |
+| `phone_verified_at` | DateTime, null | 2 | One account per verified number |
+| `licence_checked_at` | DateTime, null | 2 | DVLA share code |
+| `id_verified_at` | DateTime, null | 5 | Document + selfie; needs a DPIA |
+| `suspended_at`, `suspended_reason` | DateTime null, Text blank | 2 | Admin action |
+| `deleted_at` | DateTime, null | 2 | Soft delete |
+| `is_active`, `is_staff` | Boolean | — | Django convention, not in the spec table |
+| `stripe_account_id` | text | 3 | **MISSING** |
+| `created_at`, `updated_at` | timestamptz | 0 | **MISSING** |
+
+`UserManager.create_user(email, name, password=None, **extra)` raises `ValueError` on a missing
+email, normalises and lowercases it, calls `set_password`. `create_superuser` defaults
+`is_staff`, `is_superuser` and `is_adult_confirmed` to True.
+
+### 6.3 Tables specified but NOT CREATED
+
+**Phase 0 builds all of them now, later-phase columns nullable.** "Writing all the tables now
+costs a day. Getting it wrong costs weeks in phase 4."
+
+**Two structural decisions:** (1) **one account, two capabilities** — no separate driver
+account; (2) **one booking table, two kinds** — `Booking.kind='seat'|'parcel'` shares the
+lifecycle, parcel data in a 1:1 `ParcelDetail`. That is why phase 4 is an extension, not a
+second product.
+
+**Vehicle** — `id`, `user_id`; `make`, `model`, `colour`; `registration` *(stored normalised
+uppercase no spaces, displayed with the space: `LM19 XKR`)*; `boot_size` enum
+`small|medium|large`; `mot_status`, `mot_expiry`, `tax_status`, `checks_run_at` (phase 2, re-run
+periodically — MOT expires); `gross_plated_weight_kg` (phase 4, to exclude O-licence vehicles).
+
+**Trip** — `id`, `driver_id`, `vehicle_id`; `reference` (`WS-1042`, **never expose the uuid**);
+`origin_city`/`origin_point`, `destination_city`/`destination_point`; `departs_at` (entered as
+London local, stored as an instant); `arrives_estimate` (labelled an estimate in the UI);
+`distance_miles` (drives the cap); `seats_total`, `seats_taken` (**never store `seats_left` —
+derive it**); `fare_pence`; `boot_space_offered` + `parcel_fee_pence` (phase 4, but collect the
+checkbox from phase 1 — saves a migration); `status`; `cancelled_at`, `cancel_reason`.
+
+**Booking** — `id`, `trip_id`, `user_id` (passenger or sender); `reference` (`BK-2001`); `kind`;
+`seats`; `amount_pence`; `status`; `requested_at`, `accepted_at`, `declined_at`; `cancelled_at`,
+`cancelled_by`, `cancel_reason`; `completed_by_passenger_at`, `completed_by_driver_at` (**both
+sides confirm independently**); `cash_amount_confirmed_pence` (phase 1 record, retired in phase
+3); `payment_id` (phase 3).
+
+| Table | Phase | Purpose |
+|---|---|---|
+| `AuditLog` | **0** | `actor_id`, action, entity, `entity_id`, before, after, `at`, `ip`. **Build first — history cannot be backfilled** |
+| `Review` | 2 | `booking_id`, `author_id`, `subject_id`, rating 1–5, comment, `published_at`. One per person per booking, after completion only |
+| `Report` | 2 | `reporter_id`, `subject_id`, `booking_id`, category, detail, status, `resolved_by`, `resolved_at` |
+| `Declaration` | 2 | `user_id`, kind (insurance/MOT/licence/prohibited items), `text_version`, `accepted_at`, `ip`. **Store the version agreed to, not a boolean** |
+| `Payment` | 3 | `booking_id`, `stripe_payment_intent`, `amount_pence`, `commission_pence`, `status`, `held_at`, `released_at`, `refunded_at` |
+| `ParcelDetail` | 4 | 1:1 with a parcel booking — description, size, declared value, collection/delivery points, prohibited-items declaration, receiver name + phone, delivery PIN |
+| `HandoffPhoto` | 4 | `booking_id`, `stage` (`collection|delivery`), storage key, `taken_at`, `taken_by`. **Not deletable while a dispute window is open** |
+| `Dispute` | 4 | `booking_id`, `raised_by`, category, detail, evidence, outcome, `resolved_at` |
+| `Message` | 5 | `booking_id`, `sender_id`, body, `sent_at`, `read_at` |
+
+### 6.4 Status enums (define once in phase 0)
+
+> "Most marketplace bugs are a status reachable in a way nobody drew."
+
+```ts
+type TripStatus = 'draft' | 'published' | 'full' | 'departed' | 'completed' | 'cancelled'
+// published ↔ full (full returns to published if a passenger cancels)
+// published | full → cancelled. A trip is never deleted; cancellation is a state.
+
+type BookingStatus =
+  | 'requested' | 'accepted' | 'declined' | 'expired'
+  | 'cancelled_by_passenger' | 'cancelled_by_driver'
+  | 'travelled'   // ONE side confirmed
+  | 'completed'   // BOTH sides confirmed
+  | 'disputed'    // phase 4, within the dispute window
+// A timeout MUST move requested → expired, or passengers wait forever.
+
+type ParcelStatus =        // phase 4
+  | 'requested' | 'accepted' | 'collected' | 'in_transit' | 'delivered' | 'confirmed'
+// collected requires a collection photo; delivered requires a delivery photo;
+// confirmed requires the receiver PIN and is the ONLY transition releasing payment.
+// Nothing skips a state. Every transition writes an AuditLog row.
+```
+
+### 6.5 Indexes and constraints — NOT PROVIDED
+
+No index strategy or constraint list appears in any spec. Derivable: `User.email` unique
+(done); uniqueness on verified phone (phase 2); unique (`booking_id`, `author_id`) on `Review`;
+unique `Trip.reference` and `Booking.reference`; indexes on whatever route + date queries hit.
+
+---
+
+## 7. API SPECIFICATION
+
+### 7.1 Implemented
+
+| Method | Endpoint | Purpose | Auth | Status |
+|---|---|---|---|---|
+| any | `/admin/` | Django admin; `User` registered with a bare `ModelAdmin` | staff session | WORKING |
+| `POST` | `/api/accounts/register/` | `RegisterAPI` → `RegisterSerializer`. Body: `name`, `email`, `password`, `is_adult_confirmed`. Returns `201` with `id`, `name`, `email`. Email lowercased + duplicate check, Django password validators, 18+ must be `true` | none (`AllowAny`) | **WORKING** 2026-10-09 |
+| `POST` | `/api/accounts/login/` | `LoginAPI` → `UserLoginSerializer` (`authenticate()`; rejects suspended/deleted; one generic error) → `login()`. Returns `200` `{user, csrf_token}`; sets `sessionid` (HttpOnly) + `csrftoken` cookies | none (`AllowAny`) | **WORKING** 2026-10-09 |
+| `POST` | `/api/accounts/logout/` | `LogoutAPI(APIView)` → `logout()`. Returns `200` `{message}`. Needs `X-CSRFToken` header | session | **WORKING** 2026-10-09 |
+| `GET` | `/api/schema/` | Live OpenAPI schema (drf-spectacular) | none | **DEBUG only** |
+| `GET` | `/api/docs/` | Swagger UI over the schema | none | **DEBUG only** |
+
+Every API route lives under **`/api/`** (decided 2026-10-04). DRF denies by default
+(`IsAuthenticated`); a public endpoint must opt out explicitly. The old scaffolding endpoint
+`/apps/user_list/` was deleted 2026-10-04.
+
+### 7.2 Planned API — NOT PROVIDED, by design
+
+No endpoint list exists in any specification, deliberately: the Python models are the source of
+truth and the OpenAPI schema is *generated* from them, then committed. The API surface is
+defined by building models and serializers, not by writing an endpoint list first.
+
+**Process requirement:** agree endpoints and shapes for a phase *before* either side starts.
+Python models first, schema generated, then both sides build in parallel against it.
+
+### 7.3 Frontend routes (from the prototype — indicative, not an API spec)
+
+```
+#/register  #/login  #/  #/trips  #/trips/:id  #/bookings  #/bookings/:ref
+#/drive  #/drive/new  #/drive/vehicle  #/drive/trips/:id  #/all-trips  #/parcel
+#/profile  #/logout
+```
+
+Note `#/bookings/:ref` is keyed by the **human reference**, not the uuid.
+
+### 7.4 External APIs (planned)
+
+| API | Phase | Purpose |
+|---|---|---|
+| DVLA share code | 2 | Driving licence entitlement |
+| DVSA MOT History API | 2 | MOT status and history from the registration |
+| DVLA developer APIs | 2 | Tax status and vehicle details |
+| Stripe Connect | 3 | Onboarding, identity, hold/release, refunds, commission |
+| Routing/distance | 1 | `distance_miles` — **provider not chosen, phase 1 critical path** |
+| SMS | 2 | Phone verification codes — provider not chosen |
+| Transactional email | 1 | 5 templates — provider not chosen |
+
+---
+
+## 8. AUTHENTICATION, AUTHORIZATION & SECURITY
+
+### 8.1 Current decision
+
+**Session cookies**, hashed passwords, password reset. Sessions and password hashing live in
+Python. If the Next.js proxy shape is chosen, Next.js holds a same-site session cookie and
+forwards server-side; it does not run its own auth.
+
+### 8.2 Not JWT
+
+The original MVP brief says "JWT tokens with refresh rotation". **v1 uses session cookies** —
+no tokens in client-side JavaScript, and auth lives in one place. Recorded because an assistant
+reading only the brief would build JWT.
+
+*Open:* phase 6 React Native apps call the Python API directly. Whether that needs a token
+scheme alongside sessions is **NOT ADDRESSED** by any document. Not a phase 0–5 problem.
+
+### 8.3 Implementation status
+
+| Item | Status |
+|---|---|
+| Custom user model, email as username | **COMPLETE** |
+| `UserManager` | **COMPLETE** |
+| Password hashing | **Argon2** (`argon2-cffi`). PBKDF2 kept second only so existing hashes verify; rehashed on login |
+| Register / login / logout | **COMPLETE** 2026-10-09 — §7.1 |
+| Current user (`me/`), change password, password reset | **NOT STARTED** — next |
+| Session cookie configuration | **NOT STARTED** — defaults only |
+| 18+ enforcement | **Enforced at registration** — `is_adult_confirmed` must be `true` |
+| Permissions / RBAC | `PermissionsMixin` available; no project-specific permissions defined |
+
+### 8.4 Authorization model
+
+**There are no roles.** One `User` with capabilities: `driver_enabled` plus an optional
+`Vehicle`. "Driver", "Passenger" and "Sender" are *relationships to a booking*, not account
+types. `is_staff` gates the admin console. Admin must be able to **suspend within minutes**
+(phase 2).
+
+**Contact details are revealed only on acceptance** — an authorization rule on the API
+response, not a UI choice.
+
+### 8.5 Security requirements and current posture
+
+Consolidated here because security obligations are spread across legal, data-protection and
+engineering requirements.
+
+| Control | Requirement | Phase | Current state |
+|---|---|---|---|
+| **Secrets** | Environment variables from day one, never in the repo. Separate keys per environment | 0 | ✓ Read from `.env` (gitignored); no default; key rotated 2026-10-04 |
+| **Debug** | `DEBUG=False` outside development; real `ALLOWED_HOSTS` | 0 | ✓ Env-driven; `DEBUG` is false unless set |
+| **Password storage** | Argon2 or bcrypt, "never reversible" | 0 | ✓ Argon2 |
+| **Transport** | HTTPS everywhere; `SECURE_SSL_REDIRECT`, `SECURE_HSTS_SECONDS`, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` | 0 | ❌ No `SECURE_*` settings |
+| **Session cookies** | `HttpOnly` (Django default), `Secure`, `SameSite=Lax`, a deliberate age | 0 | ⚠ Defaults only |
+| **CSRF** | Django middleware is enabled; keep it on for cookie-authenticated writes. If the browser→Python shape is chosen, configure `CSRF_TRUSTED_ORIGINS` | 0 | ✓ Middleware present |
+| **Authorization on every endpoint** | Default-deny; no endpoint exposes user data without a check | 0 | ✓ DRF default `IsAuthenticated`; open test endpoint deleted |
+| **PII exposure** | Contact details only after acceptance; never leak soft-deleted or suspended users | 1 | ✓ `UserSerializer` uses an explicit field allowlist; login rejects suspended and deleted users |
+| **Enumeration** | uuid PKs plus human references so sequential ids never leak volume | 0 | ⚠ `User.id` is a uuid; references not built |
+| **Audit** | `AuditLog` on every transition, with actor and IP | 0 | ❌ Not built |
+| **Data minimisation** | Collect only what a phase needs. ID documents and selfies deferred to phase 5 precisely to avoid holding special-category data early | 5 | ✓ By sequencing |
+| **Biometric data** | Selfie matching is special category under UK GDPR — explicit consent, DPIA, short retention | 5 | Deferred |
+| **Retention & deletion** | Soft delete; hard delete is a scheduled job honouring a written retention schedule; account deletion + data export routes | 2 | ⚠ `deleted_at` exists; no job, no schedule |
+| **Data residency** | UK or EEA for app and database | 0 | ❌ Not chosen |
+| **Payment data** | Never touch card data — Stripe holds funds and PAN. Do not build wallets or stored balances | 3 | By design |
+| **File uploads** | Handoff photos: validate type and size, store outside the web root, serve via signed URLs, and **block deletion while a dispute window is open** | 4 | Not started |
+| **Rate limiting / abuse** | **NOT SPECIFIED** in any document. Needed at least on login, registration, password reset and SMS verification | 2 | ❌ §20 Q24 |
+| **Dependency hygiene** | Curated `requirements.txt` inside the project, pinned, with an update path | 0 | ✓ Curated and pinned in the project |
+| **Error tracking** | Configured in phase 0, without logging PII or secrets | 0 | ❌ Not chosen |
+
+**The expensive mistake to avoid:** a leaked Stripe key in git history. `.gitignore` and
+environment variables were set up *before* `git init` (2026-10-04), so no secret is in history.
+Keep it that way: new secrets go in `.env` and `.env.example` gets the name only.
+
+---
+
+## 9. BUSINESS LOGIC
+
+### 9.1 THE COST-SHARE CAP — the most important rule in the build
+
+UK cost-sharing relief holds only while the driver does not profit — total passenger
+contributions must not exceed the running costs of that journey. **So the product must not
+*let* a driver price above that.**
+
+```
+max_fare_per_seat_pence = floor( (distance_miles × 55) / (seats_total + 1) )
+```
+
+55p is HMRC's approved mileage rate for the first 10,000 miles in a tax year (25p thereafter),
+the accepted proxy for full running cost. Dividing by `seats_total + 1` treats the driver as one
+of the occupants, keeping total receipts **strictly below** running cost even at full capacity —
+the outcome you must be able to demonstrate.
+
+| Route | Miles | Seats | Running cost | Cap/seat | Prototype fare |
+|---|---:|---:|---:|---:|---:|
+| London → Manchester | 199 | 4 | £109.45 | £21.89 | £14.00 |
+| London → Birmingham | 126 | 3 | £69.30 | £17.33 | £12.00 |
+| Birmingham → Manchester | 88 | 2 | £48.40 | £16.13 | £9.50 |
+| London → Glasgow | 412 | 4 | £226.60 | £45.32 | £26.00 |
+
+**Requirements:**
+
+1. Show the suggested fare and the maximum **live as the driver types**: *"Kept within a fair
+   share of running costs, so your trip stays within UK cost-sharing rules."*
+2. **Reject above-cap values in the form AND on the server.** A client-side-only cap is not a
+   control.
+3. **Store the rate and formula version per trip**, so a 2026 fare is explainable in 2028.
+4. **Never use "fare", "price", "earnings" or "profit"** on the driver side in a way implying
+   profit. "Cost share" and "contribution" are the correct register — a legal point as much as
+   a copy one.
+
+Reference implementation, from the prototype:
+
+```js
+const MILEAGE_RATE_PENCE = 55;
+function runningCostPence(miles){ return miles * MILEAGE_RATE_PENCE; }
+function capPerSeatPence(miles, seatsTotal){
+  return Math.floor(runningCostPence(miles) / (seatsTotal + 1));
+}
+```
+
+### 9.2 THE ONE RACE CONDITION
+
+Two passengers requesting the last seat simultaneously must not both succeed. Check and
+decrement `seats_taken` inside a **single transaction with the row locked, on the server** —
+`select_for_update()` inside `transaction.atomic()`.
+
+The prototype checks client-side because there is only one client. "This is the sort of bug
+that appears once you have users and is very hard to reproduce."
+
+### 9.3 Phase 1 workflows (end-to-end in the prototype)
+
+**Driver.** Register (name, email, phone, 18+) → add vehicle once (make, model, colour,
+registration uppercased, boot size) → post a trip. Distance comes from the route; **no distance
+→ no cap → cannot post**. Above-cap fare is rejected. Trip gets `WS-nnnn`. Review inbound
+requests — each shows name, trips completed, cancellation count — then accept or decline.
+Accept: `seats_taken += 1`, status `accepted`, **contact details shared both ways**. Accept with
+no seats left is refused ("Decline this request or cancel another"). Decline: "They have been
+told. No money changed hands." Coordinate **by phone**. After the journey, confirm completion
+and the cash amount. Cancelling the trip moves every `requested`/`accepted` booking to
+`cancelled_by_driver`; **cancellations show on the driver's profile**.
+
+**Passenger.** Register → browse by route and date (no other filters) → view trip details →
+request a seat with an optional message; booking gets `BK-nnnn`. Copy: *"You will hear back by
+email. **Nothing is agreed until they accept.**"* On acceptance the phone number is revealed.
+Travel, then confirm the trip happened and enter the cash amount → `travelled`. When the driver
+confirms too → `completed`. Cancelling an `accepted` booking decrements `seats_taken`.
+
+**Dual confirmation.** `travelled` = one side confirmed; `completed` = both. Both sides record
+the cash amount independently (the prototype defaults to the trip fare if the driver confirms
+and none was recorded). This produces an agreed record, a dispute trail, and the data to price
+phase 3. **It is NOT financial protection and the wording must never suggest it is** — in phases
+1 and 2 the cash record is *evidence*, not a guarantee, and UK consumer law prohibits
+overstating protection.
+
+### 9.4 Legal rules implemented as logic
+
+| Rule | Phase |
+|---|---|
+| Cost-share cap, server-enforced | 1 |
+| 18+ only, enforced at registration | 1 |
+| Contact details only on acceptance | 1 |
+| One account per verified phone number | 2 |
+| Driver declarations with the text version stored | 2 |
+| No seeded or incentivised reviews; only from completed bookings, one per person | 2 |
+| Total price up front including commission | 3 |
+| "Payment is held securely", never "escrow" | 3 |
+| Drivers set their own fare within the cap and may decline anyone (worker-status, *Uber v Aslam*) | 3 |
+| Prohibited-items declaration recorded per parcel; photos undeletable during a dispute window | 4 |
+| Exclude vehicles over 3,500 kg gross plated weight | 4 |
+
+---
+
+## 10. FEATURES
+
+| Feature | Phase | Status |
+|---|---|---|
+| Custom `User` model (UUID PK, capabilities, verification timestamps, soft delete) | 0 | **COMPLETED** (3 fields missing) |
+| `UserManager` | 0 | **COMPLETED** |
+| Django admin registration | 0/2 | **PARTIAL** — bare `ModelAdmin`, no list_display/filters/search |
+| Full schema (12 remaining tables) | 0 | **NOT STARTED** — phase 0's biggest deliverable |
+| `AuditLog` | 0 | **NOT STARTED** |
+| PostgreSQL | 0 | **DEFERRED** by Waseem — docker compose |
+| Env-based settings | 0 | **COMPLETED** 2026-10-04 |
+| DRF wiring + OpenAPI schema | 0 | **COMPLETED** 2026-10-04 — regenerated with each endpoint |
+| Version control | 0 | **COMPLETED** — public GitHub repo, pushed manually; `docs/` gitignored |
+| CI, 3 environments, error tracking | 0 | **NOT STARTED** |
+| `docker compose`, seed script | 0 | **NOT STARTED** |
+| Design system (tokens + 12 components) | 0 | **PROTOTYPED, not production** |
+| Auth endpoints | 0 | **PARTIAL** — register, login, logout done 2026-10-09; current user, change and reset password next |
+| Phase 1 ride loop — vehicle, post trip + live cap, browse, request, accept/decline, contact reveal, cancel, dual completion | 1 | **NOT STARTED** — all fully prototyped |
+| Transactional email (5 templates) | 1 | **NOT STARTED** |
+| Request expiry job | 1 | **NOT STARTED** |
+| Phase 2 — phone verification, licence check, vehicle checks, declarations, reviews, report/block/suspend, legal docs, OSA assessment, WCAG audit, deletion + export, admin console | 2 | **NOT STARTED** |
+| Phase 3 — Stripe Connect, hold/release/refund, commission, ledger | 3 | **NOT STARTED** |
+| Phase 4 — parcels, photo handoff, PIN, disputes | 4 | **NOT STARTED** |
+| Phase 5 — hybrid trips, messaging, ID verification, more corridors | 5 | **NOT STARTED** |
+| Phase 6 — mobile apps, matching, scale | 6 | **NOT STARTED** |
+
+---
+
+## 11. CURRENT IMPLEMENTATION
+
+Read directly from source, 2026-10-04; auth parts updated 2026-10-12.
+
+> **The `User` model is scaffolding** — the phase 0 schema pass rewrites it. Settings and URLs
+> were rebuilt properly in phase 0 step 1. §17.2 lists what to drop and what to carry forward.
+
+**`wayshare_backend/settings.py`** — `django-environ` reads `.env`. `DJANGO_SECRET_KEY`
+(required, no default), `DJANGO_DEBUG` (default false), `DJANGO_ALLOWED_HOSTS`;
+`DATABASES` from `DATABASE_URL`, falling back to SQLite while it is unset; `INSTALLED_APPS` =
+six contrib apps + `rest_framework` + `drf_spectacular` + `apps.accounts`;
+`AUTH_USER_MODEL="accounts.User"`; `PASSWORD_HASHERS` = Argon2, then PBKDF2; `REST_FRAMEWORK`
+= session auth, `IsAuthenticated`, spectacular schema; `en-gb` / `Europe/London` /
+`USE_TZ=True`. No `SECURE_*` settings yet (they arrive with real environments).
+
+**`wayshare_backend/urls.py`** — `admin/`, `api/accounts/` (includes `apps/accounts/urls.py`), plus
+`api/schema/` and `api/docs/` when `DEBUG`.
+
+**`apps/accounts/`** — `models.py` (`User`, §6.2) · `managers.py` (`UserManager`) · `views.py`
+(`RegisterAPI`, `LoginAPI`, `LogoutAPI`) · `serializers.py` (`RegisterSerializer`,
+`UserLoginSerializer`, `UserSerializer`) · `urls.py` (`register/`, `login/`, `logout/`) · `admin.py`
+(`class UserAdmin(admin.ModelAdmin): pass`) · `apps.py` (`name="apps.accounts"`,
+`label="accounts"` — the explicit label is what makes `AUTH_USER_MODEL` resolve) · `tests.py`
+(empty stub) · `migrations/0001_initial.py` (applied).
+
+**Not implemented anywhere:** viewsets, routers, custom permission classes, forms,
+services, signals, management commands, tasks, email templates, fixtures, seed scripts,
+Dockerfiles, CI config, frontend code.
+
+---
+
+## 12. FILES AND DOCUMENTS
+
+### 12.1 `E:\Life\ws\documents\`
+
+A copy of the six specification files (identical to `docs/` — when one changes, copy it
+across), plus the two files below.
+
+**`wayshare-phase1-prototype.html`** — **CURRENT reference implementation.** 1,786 lines, single
+file, no build step, unchanged since 2026-09-10. A complete phase-1 flow in `localStorage`:
+register, login, vehicle, post trip, browse, request, accept/decline, cancel, dual confirmation
+with cash record.
+
+Take from it: the **design token block** (lines ~18–60, "UK road signage palette", light and
+dark, marked *"Copy this whole block into globals.css"*); fonts **Archivo** and **IBM Plex Mono**
+(plates); the **cost-share cap** and its live panel (`renderCapBox`); one JS function per future
+Next.js route; every empty state, loading state and piece of copy; seed data (10 cities, named
+pickup points, a 26-pair distance lookup, 6 trips).
+
+Do **not** take: client-side seat checking (the file says so — "there is only one client"),
+`localStorage` persistence, or its login, which accepts any password for a matching email.
+
+**`WayShare_MVP final phase1.docx`** — **the product document, v1.** It started as the original MVP
+brief (May 2026) and was rewritten on 2026-10-12 to match this file: rides first, the seven
+phases, the cost-share cap, trust features by phase, current status, and a table of changes
+from the brief (its §14). Plain English, for internal and investor readers. It keeps the
+brief's commission percentages, £200 parcel value cap, prohibited items list, launch plan and
+success targets, each marked *to be confirmed* (§20 Q11–Q13, Q21). Where it differs from this
+file, this file wins. The original May 2026 brief is superseded; §12.2 records how it differed.
+
+### 12.2 Where the original MVP brief differs — v1 wins
+
+Following the brief would undo most of the project's decisions. This table exists so that
+cannot happen by accident. Reasoning for each is in `DECISIONS.md`.
+
+| Topic | Original MVP brief | **v1 (this file)** |
+|---|---|---|
+| Order | Parcels first | **Rides first; parcels phase 4** |
+| Payments | Escrow in the MVP | **Cash phases 1–2; Stripe phase 3; never say "escrow"** |
+| ID verification | In the MVP | **Phase 5, after a DPIA** |
+| Messaging | In the MVP | **Phase 5; phone reveal in phase 1** |
+| Auth | JWT + refresh rotation | **Session cookies in Python** |
+| Mobile | React Native in the MVP | **Phase 6** |
+| Rollout | Weeks 1–8, 9–16, months 4–5, 6+ | **Seven gated phases, no week numbers** |
+| Phase 4 | *Adds passenger bookings* after parcels | **The exact inversion v1 corrects** |
+
+### 12.3 Documentation and config in this repo
+
+| File | Purpose |
+|---|---|
+| `docs/` | **Private, gitignored.** The specification files below, plus `docs/README.md` (internal index and conventions) |
+| `README.md` (root) | Public, portfolio-facing — contains nothing confidential |
+| `PROJECT_CONTEXT.md` | This file — **primary**, self-contained, the v1 specification |
+| `README.md` | Orientation, local run, the rules that do not bend |
+| `REQUIREMENTS.md` | Phase checklists in copy-into-an-issue form + legal register |
+| `ARCHITECTURE.md` | Diagrams, the Next.js↔Python seam, data architecture |
+| `DECISIONS.md` | Decisions made · rejected approaches · open questions |
+| `CHANGELOG.md` | What changed and when |
+| `.gitignore` | Written **before** `git init` so secrets and the SQLite file never entered history |
+| `requirements.txt` | Direct dependencies, pinned |
+| `openapi.json` | The API contract, generated by `manage.py spectacular`, committed |
+| `.env.example` | Variable names and placeholders. The real `.env` is local and gitignored |
+
+---
+
+## 13. ENVIRONMENT & CONFIGURATION
+
+| Item | Value |
+|---|---|
+| OS | Windows 10 Pro 10.0.19045 |
+| Python | 3.14.7 |
+| Virtualenv | `E:\Life\ws\start\myenv` |
+| Project root | `E:\Life\ws\start\wayshare_backend` |
+| Settings module | `wayshare_backend.settings` |
+| Dev server | `python manage.py runserver` → `http://127.0.0.1:8000/` |
+| Admin account | `codepyth@gmail.com` — **password REQUIRED — NOT STORED HERE** |
+
+### Environment variables
+
+Read by `django-environ` from `.env` in the project root (gitignored). A local `.env` exists
+with a freshly generated key. `.env.example` is the template. **Values are never stored here.**
+
+| Variable | Purpose | Phase |
+|---|---|---|
+| `DJANGO_SECRET_KEY` | Signing key — **in use, required** | 0 |
+| `DJANGO_DEBUG` | Debug toggle per environment — **in use** | 0 |
+| `DJANGO_ALLOWED_HOSTS` | Host allowlist — **in use** | 0 |
+| `DATABASE_URL` | Postgres connection — **read; unset locally until docker compose** | 0 |
+| Error tracking DSN | Error reporting | 0 |
+| Email provider key | Transactional email | 1 |
+| Routing/distance API key | `distance_miles` | 1 |
+| SMS provider credentials | Phone verification | 2 |
+| DVLA / DVSA credentials | Licence, MOT, tax checks | 2 |
+| `STRIPE_SECRET_KEY` + webhook secret | Payments | 3 |
+| Object storage credentials | Handoff photos | 4 |
+
+**Three environments** (dev/staging/prod) are required by phase 0. **None exist.** Hosting
+provider and region **NOT CHOSEN** — must be UK or EEA.
+
+---
+
+## 14. DEPENDENCIES
+
+Installed: see §3. **Needed and not yet installed:**
+
+**Python** — a background job runner · Stripe SDK (phase 3) · email and SMS SDKs · dev
+tooling (linter, test runner) when CI is set up.
+
+**JavaScript** — Next.js, React, `openapi-typescript`, and a mocking tool (Prism or MSW) to
+serve responses straight from `openapi.json` so the frontend never waits for a real endpoint.
+None installed; no frontend project exists.
+
+`requirements.txt` lives in the project, direct dependencies only. Split dev/prod when dev
+tooling arrives. The old flat `pip freeze` at `E:\Life\ws\start\requirements.txt` is unused.
+
+---
+
+## 15. DEPLOYMENT
+
+**Nothing is deployed. Nothing is configured.**
+
+| Item | Status |
+|---|---|
+| Hosting provider + region | **NOT CHOSEN** — must be UK or EEA |
+| Postgres hosting | **NOT CHOSEN** — same region as the app |
+| Domain | **NOT PROVIDED** |
+| `docker compose` (Postgres + API + web) | **NOT STARTED** |
+| Dockerfile | **NOT STARTED** |
+| WSGI/ASGI server | **NOT CHOSEN** — `wsgi.py`/`asgi.py` are stock stubs |
+| CI/CD | **NOT STARTED** — must regenerate TS types and fail on a stale client |
+| Version control | Public GitHub repo, pushed manually by Waseem |
+| Three environments | **NOT STARTED** |
+| Error tracking | **NOT CHOSEN** |
+| Static/media serving | `STATIC_URL` only; no `STATIC_ROOT`, no media config |
+| SSL/HTTPS | **NOT CONFIGURED** — no `SECURE_*` settings (§8.5) |
+| Preview deploy per PR | **NOT STARTED** |
+
+**Phase 0 done-when:** an empty app deployed at the real domain on UK/EEA infrastructure, where
+a user can register and log in.
+
+---
+
+## 16. TESTING
+
+Framework: Django `TestCase` (bundled). **No tests exist** — `apps/accounts/tests.py` is the
+untouched stub. No CI, no API tests, no structure established.
+
+**Phase 0 deliberately scopes out tests beyond the auth flow** — "there is nothing else to test
+yet."
+
+**What will matter most** (derived, not from the spec): the cost-share cap and its server-side
+rejection, because it is a legal control · the seat race under concurrency · which booking
+transitions are *illegal* · the `requested` → `expired` job · soft-deleted and suspended users
+never leaking into responses · contact details never appearing before acceptance.
+
+**Process gate (CONFIRMED):** nobody merges a phase's last piece without walking the whole flow
+together on staging, as a passenger and as a driver. Every phase is defined by a flow
+completing, not by endpoints existing, and flows break at the joins between two people's work.
+
+---
+
+## 17. KNOWN BUGS & ISSUES
+
+Verified 2026-10-04, after phase 0 step 1. Split into two groups, because they need different responses.
+
+### 17.1 Real issues — these persist past the scaffolding
+
+| # | Issue | Description | Status | Fix |
+|---|---|---|---|---|
+| 1 | **Secret key in source** | `SECRET_KEY = 'django-insecure-…'` literal in `settings.py` | **FIXED 2026-10-04** | Read from `DJANGO_SECRET_KEY`; old key discarded; done before `git init` |
+| 2 | **`DEBUG=True`, `ALLOWED_HOSTS=[]`** | `startproject` defaults never replaced | **FIXED 2026-10-04** | Env-driven per environment |
+| 3 | **No HTTPS or cookie hardening** | No `SECURE_SSL_REDIRECT`, `SECURE_HSTS_SECONDS`, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` | **OPEN — security** | Add when environments exist (§8.5) |
+| 4 | **No version control** | `git rev-parse` → "not a git repository". No history, branches, PRs or CI | **FIXED 2026-10-04** | Local git initialised after env vars; public GitHub repo since 2026-10-07 |
+| 5 | **No `AuditLog`** | Phase 0 requires a row on every state transition | **OPEN — blocking** | Build with the schema. **History cannot be backfilled** |
+| 6 | **SQLite, not Postgres** | Contradicts the target architecture | **OPEN — architectural** | Switch **before** authoring the 12 models, so migrations are written against the real database |
+| 7 | **DRF installed but not wired** | Importable, absent from `INSTALLED_APPS`; no serializers or routers | **FIXED 2026-10-04** | In `INSTALLED_APPS` with `drf-spectacular` |
+| 8 | **Password hashing not per spec** | Spec says Argon2 or bcrypt; Django default is PBKDF2 | **FIXED 2026-10-04** | Argon2 first in `PASSWORD_HASHERS` |
+| 9 | **`apps/` has no `__init__.py`** | Resolves only as an implicit namespace package | **FIXED 2026-10-04** | File added |
+| 10 | **`requirements.txt` outside the project** | Flat `pip freeze` at `E:\Life\ws\start\` | **FIXED 2026-10-04** | Curated, pinned file in the project |
+| 11 | **Settings docstring says "Django 5.0"** | Actual version is 6.1.1 | **FIXED 2026-10-04** | Settings rewritten |
+
+### 17.2 Scaffolding — superseded by the phase 0 build, not worth fixing in place
+
+Everything in `apps/accounts/` is throwaway. These are recorded so nothing is carried forward
+by accident, **not** as a work queue.
+
+| Observation | Why it does not need fixing now |
+|---|---|
+| `GET /apps/user_list/` returned every user with no authentication | **Deleted 2026-10-04** |
+| `User` lacks `stripe_account_id`, `created_at`, `updated_at` | The phase 0 schema pass rewrites `User` anyway |
+| `is_adult_confirmed` exists but nothing sets or checks it | **Done 2026-10-09** — registration requires it to be `true` |
+| `phone` is a plain `CharField(20)` with no E.164 validation | Add the validator with the real model; matters for phase 2 uniqueness-per-number |
+| URL prefix was `apps/` | **Decided: `/api/`** — the `apps/` include was removed 2026-10-04 |
+| `admin.py` registers `User` with a bare `ModelAdmin` | The phase 2 admin console needs `list_display`, filters, search and readonly fields regardless |
+
+**What the scaffolding did get right, and should be kept:** the two structural decisions —
+**one account with capabilities** (`driver_enabled`, not a role enum) and a **UUID primary
+key** — plus `en-gb` / `Europe/London` / `USE_TZ=True`. The v1 `User` field list in §6.2 is
+a good starting point for the real model.
+
+---
+
+## 18. IMPORTANT DECISIONS
+
+Full log with reasoning in `DECISIONS.md`. The ones that constrain everything else:
+
+| Decision | Status | Why |
+|---|---|---|
+| **Rides before parcels** | CURRENT — **a reversal** | *The original brief put parcels first.* Inverted once cash was chosen for the first live version: the parcel trust model *is* held payment, which arrives in phase 3 |
+| **Cash phases 1–2, payments phase 3** | CURRENT | The platform stays a noticeboard plus a record, not a payment institution. Phases 1–2 earn nothing by design |
+| **Phase 2 is the public launch gate** | CURRENT | Opening to strangers without verification, reporting and terms is the first-time-founder mistake |
+| **Django + DRF**, not FastAPI | **IMPLEMENTED** | The reason is phase 2: Django admin gives the admin console almost free, and that is a real line item on the launch gate |
+| **PostgreSQL**, UK/EEA | CURRENT — next step | *Current actual: SQLite fallback.* Local Postgres via docker compose |
+| **Session cookies**, not JWT | CURRENT | Sessions and hashing live in Python; do not implement auth twice |
+| **Argon2 password hashing** | **IMPLEMENTED** | Spec requirement; PBKDF2 kept only to verify old hashes |
+| **All API routes under `/api/`** | **IMPLEMENTED** | Conventional; keeps the package name out of the URL space |
+| **One account with capabilities** | **IMPLEMENTED** | A role model changed after launch rewrites every query, screen and permission check — the #1 way time gets wasted |
+| **One `Booking` table with `kind`** | CURRENT | Makes phase 4 an extension, not a second product |
+| **Whole schema in phase 0** | CURRENT — **not implemented** | A day now; weeks in phase 4 otherwise |
+| **`AuditLog` from phase 0** | CURRENT — **not implemented** | Cannot be backfilled |
+| **Integer pence** | CURRENT | Floats lose pennies; pennies become phase 3 reconciliation failures |
+| **`timestamptz` UTC, rendered `Europe/London`** | PARTIAL ✓ | 09:00 must read 09:00 across both clock changes |
+| **uuid PKs + human references** | PARTIAL | Sequential ids leak volume; uuids are unusable over the phone |
+| **Soft delete** | FIELD DONE | Needed for disputes and rights requests |
+| **Python owns every business rule** | CURRENT | Two copies of a rule become two different rules; only one is enforceable |
+| **OpenAPI generated from Python, committed** | PARTIAL — committed; CI not built | A contract change becomes a PR diff, not a runtime surprise |
+| **Backend in its own public repo; frontend in a separate repo** | CONFIRMED 2026-10-07 | Different developers, different repos; `openapi.json` is the contract between them |
+| **`docs/` never pushed** | CONFIRMED 2026-10-07 | The repo is public; the spec holds the business plan |
+| **Cost-share cap, client and server** | CURRENT — **not implemented** | A client-side-only cap is not a control |
+| **18+ only** | ENFORCED at registration | Removes a tier of OSA children's-risk duties |
+| **WCAG 2.2 AA from the first component** | CURRENT | Equality Act 2010 makes AA defensible; retrofitting is expensive |
+| **One corridor at launch** | CURRENT | Launched broadly, a marketplace has density nowhere |
+| **No week-number estimates** | CURRENT | An invented estimate becomes fiction to feel behind against |
+| **Next.js as a thin proxy** (phases 1–5) | **RECOMMENDED, NOT CONFIRMED** | No CORS, same-site cookie, no tokens in client JS |
+| **These files are the v1 specification** | CONFIRMED 2026-10-04 | Final and complete. The product .docx was rewritten to match on 2026-10-12 (§12.1) |
+| **Waseem is the backend developer** (Django + DRF) | CONFIRMED 2026-10-07 | Answers Q16 |
+| **Phase 0: foundations before the schema** | CONFIRMED 2026-10-04 | Migrations get written against Postgres, not rewritten |
+
+---
+
+## 19. REJECTED APPROACHES
+
+**Do not re-propose these.** Reasoning in `DECISIONS.md`.
+
+Parcels in phase 1 · separate driver accounts or a `role` enum · a separate parcel
+product/table · floating-point money · JWT with refresh rotation · wallets, stored balances or
+credits · the word "escrow" · seeded, in-house or incentivised reviews · ID document + selfie
+verification in the MVP · in-app messaging in phase 1 · live GPS tracking · a client-side-only
+fare cap · business logic in the Next.js layer · hand-written TypeScript
+types on the frontend · week-number estimates · marketing before phase 2 completes · launching
+on multiple corridors · retrofitting accessibility · designing screens for features two phases
+away · operating as a sole trader · cross-border trips and parcels · automated fraud detection
+· own insurance products · subscriptions and premium tiers · promo codes and referral credit ·
+priority listing · multi-language support.
+
+---
+
+## 20. OPEN QUESTIONS
+
+### Blocking phase 0
+
+| # | Question |
+|---|---|
+| Q1 | **Hosting provider and region** (UK or EEA). Determines where Postgres lives |
+| Q2 | **Auth seam** — Next.js thin proxy (recommended) vs. browser→Python with CORS |
+| Q4 | **Background job runner** — Celery + Redis, or lighter. Needed from phase 1 |
+| Q5 | **Transactional email provider** |
+| Q6 | **Error tracking provider** |
+| Q7 | **Routing/distance API provider** — phase 1 critical path, because it feeds the cap |
+
+### Later phases
+
+| # | Question |
+|---|---|
+| Q9 | SMS provider (phase 2) |
+| Q10 | Object storage provider (phase 4) |
+| Q11 | **Commission percentages** — only the original brief gives figures (10–12% rides, 12–15% parcels); not confirmed for v1 |
+| Q12 | **Per-parcel value cap** — the original brief said £200; v1 says only "a value cap, stated in the terms" |
+| Q13 | Prohibited items list — needs review and legal sign-off |
+| Q14 | Cancellation and refund policy — must exist in writing before being implemented as refunds |
+| Q15 | Request-expiry timeout duration |
+
+### Project and process
+
+| # | Question |
+|---|---|
+| Q20 | Domain name |
+| Q21 | Are the original brief's launch strategy and success metrics still current? (community channels, no paid ads, first 50 transactions fee-free; 50 transactions in 8 weeks, >4.2 rating, 30% driver repeat, zero unresolved disputes at 30 days, 10 testimonials) |
+
+### Answered
+
+Q3 backend in its own public repo, frontend in a separate repo · Q8 Argon2 · Q16 Waseem builds
+the backend (Django + DRF) · Q17 foundations before the schema · Q18 the frontend has its own
+developer and repo · Q19 `/api/`.
+
+### Not addressed by any document
+
+Q23 index strategy, constraints and field lengths for unbuilt tables · Q24 **rate limiting and
+abuse prevention** (login, registration, password reset, SMS) · Q25 API error-response
+conventions · Q26 data retention durations (the requirement is stated, the values are not) ·
+Q27 how phase 6 React Native apps authenticate against a session-cookie API · Q28 whether the
+company/legal steps have started (Companies House, ICO fee, solicitor, broker, accountant).
+
+---
+
+## 21. CURRENT TASK
+
+**Objective:** complete phase 0 so phase 1 can be built without rework.
+
+**Done:** custom `User` model migrated (scaffolding; one account with capabilities and a UUID
+PK are correct) · **phase 0 step 1 (2026-10-04):** settings from `.env` with a rotated key ·
+open test endpoint deleted · `apps/__init__.py` · DRF + drf-spectacular wired, deny by default
+· Argon2 · `/api/` prefix · curated `requirements.txt` · `openapi.json` committed · local git
+with a first commit · public GitHub repo (2026-10-07) · register, login and logout APIs
+(2026-10-09) · the design system, phase-1 flow and cost-share cap **prototyped**.
+
+**Remaining:** the rest of auth (current user, change and reset password), local Postgres via
+docker compose (deferred), then the 12 models including `AuditLog`, CI, three environments,
+error tracking, seed script, and the company/ICO/hosting decisions. The design system goes into
+the separate frontend repo.
+
+**Blockers:** none technical. Nothing should be *deployed* until Q1 (hosting) and Q2 (auth
+seam) are settled.
+
+**In progress (2026-10-09):** auth API, built by Waseem in the style of their old project
+(generic CBVs, per-use serializers, per-app `urls.py`). **Register, login, logout done.** Next: current user
+(`me/`), change password. Docker/Postgres deferred by Waseem.
+
+---
+
+## 22. NEXT STEPS
+
+> Suggestions derived from the phase 0 checklist — **not instructions the user has given.**
+
+**Done 2026-10-04:** env-based settings, then `git init` · test endpoint deleted ·
+`apps/__init__.py` · DRF + drf-spectacular · curated `requirements.txt` · Argon2.
+
+**Immediate**
+
+1. Finish auth: current user (`me/`), change password, password reset.
+2. Waseem installs Docker; add `docker-compose.yml` with Postgres, set `DATABASE_URL`, and
+   migrate **before** authoring more migrations. *(Issue 6 — deferred by Waseem for now)*
+
+**Short-term**
+
+7. Author the **complete schema** in one pass — the 12 tables in §6.3 plus the three missing
+   `User` fields, later-phase columns nullable. Define the three enums as the single source of
+   status values.
+8. Wire `AuditLog` so every state transition writes a row.
+9. Implement the cost-share cap as a server-side validator, persisting the rate and formula
+   version per trip.
+10. Add the `SECURE_*` / cookie settings from §8.5 once real environments exist.
+11. Regenerate and commit `openapi.json` on every API change; CI fails if it is stale.
+12. Write the seed script producing identical demo data for backend and frontend.
+14. Stand up dev/staging/prod in the chosen UK/EEA region with error tracking.
+
+**Future**
+
+15. Phase 1 feature work — the ride loop, transactional email, the expiry job, the seat-race
+    transaction.
+16. **Book the solicitor while phase 1 is being built**, so advice arrives when phase 2 needs it
+    rather than blocking launch. Insurance broker in the same window.
+17. Phase 2 trust and compliance, then the public launch gate.
+18. Accountant before phase 3 switches payments on.
+19. Solicitor + broker together before phase 4 carries its first parcel.
+
+---
+
+## 23. DEVELOPMENT RULES FOR FUTURE AI ASSISTANCE
+
+1. **This file is the primary source of context.** It beats the other five Markdown files; fix
+   any disagreement rather than working around it.
+2. **Specification hierarchy:** this file is the v1 specification and is final → the phase-1
+   prototype is the reference implementation for screens, copy and the cap → the product
+   document (`WayShare_MVP final phase1.docx`) is a plain-English summary of this file. The original
+   May 2026 brief is superseded; §12.2 lists where it differed.
+3. **Read the existing implementation before changing it.** The `User` model is scaffolding
+   (§17.2), but its structure is right and the auth endpoints are built on it; the phase 0
+   schema pass finalises it (§6.2 lists the missing fields).
+4. **Do not rewrite working code unnecessarily**, and prefer incremental changes.
+5. **Check §19 before proposing anything** — many plausible suggestions are already ruled out.
+6. **Do not change confirmed decisions** (§18) without discussing the consequences.
+7. **Do not assume missing requirements.** §20 lists what is undecided; mark new gaps the same
+   way rather than filling them.
+8. **Ask only when the missing information materially changes the work.** Make routine judgment
+   calls.
+9. **Respect phase boundaries.** If it is not in the current phase's in-scope list, it does not
+   get built and it does not get a screen — the single biggest stated source of half-finished
+   features.
+10. **Python owns every business rule.** Never let the cost-share cap, seat availability or a
+    state transition be decided in the frontend.
+11. **Hold the non-negotiables:** integer pence · `timestamptz` UTC · uuid PK + human reference
+    · soft delete · `AuditLog` on every transition · server-side validation · one account with
+    capabilities · one `Booking` table with `kind`.
+12. **Treat §8.5 as a checklist on every change.** Several legal obligations are implemented as
+    validation, and several security controls are still missing.
+13. **Explain what changed and why**, and identify affected files before significant changes.
+14. **Surface conflicts rather than silently resolving them** — §8.2, §12.2 and §17 are the
+    model.
+15. **Never put secrets in this file, the repo, or any generated document.**
+16. **Keep this file current** and append to the Context Update Log below.
+
+---
+
+## CONTEXT UPDATE LOG
+
+### 2026-10-12 — Files synced; product document rewritten
+
+**Change:** `WayShare_MVP final phase1.docx` rewritten to match v1. The documents folder moved to
+`E:\Life\ws\documents\` and holds a copy of these six files. Stale statements fixed: auth
+endpoints, 18+ enforcement, GitHub repo, password hashing.
+
+**Previous:** The .docx was the original May 2026 brief (parcels first, escrow, JWT,
+week-numbered rollout), described here as background only. Several sections still said no auth
+endpoints existed and the GitHub repo was still to be created.
+
+**Reason:** the user asked for every project file to agree before moving on to code.
+
+**Affected:** all six Markdown files (in `docs/` and the documents folder) and the .docx. No code
+changed.
+
+### 2026-10-07 — Repo split and team
+
+**Change:** Waseem is the backend developer. The backend is its own public GitHub repository;
+the frontend is a separate repository with its own developer. `docs/` is gitignored and never
+pushed.
+
+**Previous:** one repo with `/api` + `/web` planned; frontend owner open (Q29); `docs/` was
+tracked and had been pushed publicly. The earlier public repo was deleted by Waseem.
+
+**Reason:** the repo is public for portfolio activity, and the spec holds the business plan.
+
+**Affected:** `.gitignore`, the docs. No code changed.
+
+### 2026-10-04 (third pass) — v1 baseline and phase 0 step 1
+
+**Change:** These files are now **the WayShare v1 specification**, final and complete. Phase 0
+step 1 was built.
+
+**Previous:** The files described themselves as carrying a later specification version and
+pointed at a PDF that is not in `../../documents/`. Q3, Q8, Q16–Q19 were open. Settings hardcoded
+the secret key; an open test endpoint listed every user.
+
+**New:** One baseline, labelled v1 everywhere; `../../documents/` is background (prototype + the
+original MVP brief). Waseem is the backend developer; foundations before the
+schema; backend in its own repo; Argon2; `/api/` prefix. Code: env-based
+settings with a rotated key, test endpoint deleted, DRF + drf-spectacular wired deny-by-default,
+`requirements.txt` and `openapi.json` in the project, local git with a first commit.
+
+**Reason:** the user confirmed these files are the final requirements and answered the open
+process questions.
+
+**Affected:** all six Markdown files, `.env.example`; `settings.py`, `urls.py`,
+`apps/accounts/views.py`, `apps/accounts/urls.py` (deleted), `apps/__init__.py`,
+`requirements.txt`, `openapi.json` (new).
+
+### 2026-10-04 (second pass)
+
+**Change:** Reframed around the documents actually present, and reclassified the existing app
+code as scaffolding.
+
+**Previous:** A warning block at the top of this file about specification files being absent
+from `../../documents/`, an issue (#7) and an open question (Q22) tracking their return, and a
+single 17-row issue table that mixed throwaway scaffolding in with real problems.
+
+**New:** The warning is gone, stated once at the top. §17 is split: **17.1** eleven real issues that persist past the scaffolding, **17.2**
+six scaffolding observations recorded so nothing is carried forward by accident, plus what the
+scaffolding got right and should be kept. §11 and §5 are marked as scaffolding. Added
+`.gitignore` and `.env.example`.
+
+**Reason:** the user confirmed the missing files should be dropped as a concern — work from
+what is in the folder — and that the `User` model, `all_users` view and current URLs are
+starting-point test code that the real build will overwrite. Flagging them as defects
+overstated their importance. The table of differences from the original brief stays (§12.2).
+
+**Affected:** all six Markdown files; two new config files. **No code or configuration was
+changed.**
+
+### 2026-10-04 (first pass)
+
+**Change:** Documentation set rewritten and tightened.
+
+**Previous:** Six files, 2,629 lines, with heavy duplication between `PROJECT_CONTEXT.md` and
+the four satellites.
+
+**New:** Roughly 45% shorter with more content. `PROJECT_CONTEXT.md` stays self-contained; the
+satellites became short focused views. Added a consolidated security section (§8.5), the
+table of differences from the original brief, and open questions on rate limiting, API error
+conventions and phase 6 mobile auth.
+
+**Reason:** the user reported the previous set was over-complicated. The original MVP brief
+was renamed `…phase1.docx` with no change to its text.
+
+**Affected:** all six Markdown files. No code changed.
+
+### 2026-10-03
+
+**Change:** Initial consolidation — `PROJECT_CONTEXT.md` plus five supporting documents.
+
+**Previous:** No consolidated context; knowledge lived in the specification documents and
+conversation history.
+
+**New:** A single source of truth in the project root.
+
+**Reason:** to stop re-explaining the project every session.
+
+**Affected:** six new Markdown files. No code changed.
+
+---
+
+### Template for future entries
+
+```text
+### YYYY-MM-DD
+Change:    what changed
+Previous:  the state before
+New:       the state after
+Reason:    why
+Affected:  components and files
+```
+
+---
+
+## CONTEXT COMPLETENESS
+
+**HIGH** for requirements, business logic, architecture and decisions — this file is the v1
+specification.
+**LOW** for implementation — phase 0 step 1 and register/login/logout are done; the schema and
+the rest of the API are not built.
+
+### Known missing information
+
+Hosting provider, region and domain · background job runner, email, SMS, error tracking,
+routing and storage providers · commission percentages and the parcel value cap · cancellation
+and refund policy text · retention durations · request-expiry timeout · index strategy,
+constraints and field lengths for the unbuilt tables · API error conventions · rate-limiting
+policy · whether the company and legal steps have started · anything about the frontend, which
+does not exist · test strategy beyond phase 0's auth flow.
+
+### Areas requiring confirmation
+
+The auth seam (Q2) · hosting (Q1) · whether the original
+brief's launch strategy and success metrics still apply (Q21).
