@@ -29,17 +29,20 @@ file wins.**
 
 ## Status
 
-**Phase 0 (Foundations), in progress.** Nothing is deployed. Public GitHub repo, pushed
-manually; **this `docs/` folder is gitignored and never pushed.** Backend: Waseem (Django +
+**Phase 0 (Foundations), in progress.** **Live:** `https://wayshare-be.onrender.com/api/docs/`
+(Render + Neon, CI on GitHub Actions). Public GitHub repo, pushed
+manually. **These docs live in `E:\Life\ws\documents\` (private repo `WayShare-docs`), never in the
+backend repo.** Backend: Waseem (Django +
 DRF). Frontend: separate repo.
 
-**Exists:** settings from `.env`, DRF + `drf-spectacular` (deny by default), Argon2, register /
-login / logout APIs, a committed `openapi.json`, and a scaffolding `User` model on SQLite that
-the schema pass finalises.
+**Exists:** settings from env, DRF + `drf-spectacular` (deny by default), Argon2, register /
+login / logout / me APIs, a committed `openapi.json`, production settings, and a scaffolding
+`User` model that the schema pass finalises. **Before writing an endpoint, read
+`PROJECT_CONTEXT.md` §17.3 (mistakes not to repeat).**
 
-**Phase 0 still needs:** the rest of auth (current user, change and reset password), PostgreSQL
-via `docker compose` (deferred), the twelve tables including `AuditLog`, CI, three environments,
-error tracking, a seed script.
+**Phase 0 still needs:** change and reset password, local PostgreSQL via `docker compose`
+(deferred), the twelve tables including `AuditLog`, a staging/production split, error tracking,
+a seed script.
 
 Full state: `PROJECT_CONTEXT.md` §21.
 
@@ -60,8 +63,8 @@ python manage.py runserver            # http://127.0.0.1:8000/
 Endpoints today:
 
 - `/admin/` — Django admin
-- `POST /api/accounts/register/`, `login/`, `logout/` — session auth (logout needs `X-CSRFToken`)
-- `/api/schema/`, `/api/docs/` — OpenAPI schema and Swagger UI (only when `DJANGO_DEBUG=true`)
+- `POST /api/accounts/register/`, `login/`, `logout/`, `GET me/` — session auth (writes need `X-CSRFToken`)
+- `/api/schema/`, `/api/docs/` — OpenAPI schema and Swagger UI (when `API_DOCS_ENABLED`; on, on Render)
 
 Regenerate the committed contract after any API change:
 

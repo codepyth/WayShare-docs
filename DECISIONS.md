@@ -30,10 +30,10 @@ recommendation, not yet accepted).
 | # | Decision | Status | Reason |
 |---|---|---|---|
 | D7 | **Django + DRF**, not FastAPI | **IMPLEMENTED** — DRF wired 2026-10-04 | The reason is phase 2, not phase 1: Django admin gives the admin console — users, trips, bookings, reports, suspend — almost for free, and that is a real line item on the launch gate. Migrations, auth and the ORM are mature. FastAPI is the nicer API experience with a cleaner schema, but means building the admin console yourself |
-| D8 | **PostgreSQL**, UK or EEA region | CONFIRMED — **next step** | *Current actual: SQLite fallback until local docker compose Postgres.* Also simplifies UK GDPR transfer obligations, and migrating a live database between regions later is miserable |
+| D8 | **PostgreSQL**, UK or EEA region | **ON SERVER** (Neon, 2026-10-15) | *Locally: SQLite fallback until docker compose Postgres.* Also simplifies UK GDPR transfer obligations, and migrating a live database between regions later is miserable |
 | D9 | **Next.js** frontend | CONFIRMED — not started | |
 | D10 | **Session cookies in Python**, not JWT | CONFIRMED | *The original MVP brief named JWT with refresh rotation.* Sessions and password hashing live in Python. Do not implement auth twice. No tokens in client-side JavaScript |
-| D11 | **Backend in its own public GitHub repo; frontend in a separate repo**; `openapi.json` committed here as the contract. `docs/` is gitignored, never pushed | CONFIRMED 2026-10-07 — *replaces the earlier one-repo `/api` + `/web` plan* | Different developers own each side; the repo is public, so the business spec stays local |
+| D11 | **Backend in its own public GitHub repo; frontend in a separate repo**; `openapi.json` committed here as the contract. project docs live outside it, in the private `WayShare-docs` repo (`E:\Life\ws\documents\`) | CONFIRMED 2026-10-07 — *replaces the earlier one-repo `/api` + `/web` plan* | Different developers own each side; the repo is public, so the business spec stays local |
 | D12 | **Stripe Connect**; Stripe holds all funds | CONFIRMED — phase 3 | Holding customer funds yourself is a regulated activity |
 
 ### Data model
@@ -56,12 +56,15 @@ recommendation, not yet accepted).
 |---|---|---|---|
 | D22 | **Cost-share cap** `floor((miles × 55) / (seats_total + 1))` pence, enforced **client and server**, rate and formula version stored per trip | CONFIRMED — **NOT IMPLEMENTED** | The cost-sharing basis holds only while the driver does not profit, so the product must not *let* a driver price above running cost. A client-side-only cap is not a control. Storing the version means a 2026 fare is explainable in 2028 |
 | D23 | **Python owns every business rule** | CONFIRMED | Two copies of a rule become two different rules, and only one is enforceable |
-| D24 | **OpenAPI generated from Python and committed**; CI fails on a stale client | PARTIAL — `openapi.json` committed; CI not built | Two languages means no shared schema package |
+| D24 | **OpenAPI generated from Python and committed**; CI fails on a stale client | **IMPLEMENTED** 2026-10-14 — GitHub Actions fails if `openapi.json` is stale | Two languages means no shared schema package |
 | D25 | **WCAG 2.2 AA from the first component** | CONFIRMED | The Equality Act 2010 duty makes AA the defensible target. Cheap per component, expensive to retrofit across forty screens |
 | D26 | **Secrets in environment variables from day one**, separate keys per environment | **IMPLEMENTED** 2026-10-04 | A leaked Stripe key in git history is a very expensive lesson. Done *before* `git init`, with the old key discarded |
 | D27 | **Contact details revealed only on acceptance** | CONFIRMED — not implemented | The trip must be able to happen, but not before there is a booking |
 | D28 | **Drivers set their own fare within the cap and may decline anyone** | CONFIRMED | A meaningful part of the worker-status answer once commission starts (*Uber v Aslam*) |
-| D29 | **Next.js as a thin proxy** for phases 1–5 | **RECOMMENDED, NOT CONFIRMED** | No CORS, a simple same-site session cookie, no tokens in client JS — and phase 6 mobile apps still call Python directly. The alternative (one parent domain + CORS with credentials) remains open |
+| D29 | **Next.js as a thin proxy** for phases 1–5 | **CONFIRMED 2026-10-16** by the frontend developer | No CORS, a first-party `SameSite=Lax` session cookie, no tokens in client JS — and phase 6 mobile apps still call Python directly. Requires every frontend origin in `CSRF_TRUSTED_ORIGINS` |
+| D39 | **Render (hosting) + Neon (Postgres) + GitHub Actions (CI)**, free tiers | CONFIRMED 2026-10-14 | Deploys from GitHub, UK/EU regions available, standard industry tooling. Render auto-deploys `main` |
+| D40 | **Sessions: 14 days, sliding** (`SESSION_COOKIE_AGE`, `SESSION_SAVE_EVERY_REQUEST`) | IMPLEMENTED 2026-10-16 | Active users stay logged in; revocation stays instant. Cost: one session write per request |
+| D41 | **`@extend_schema` only where the inferred contract is wrong** | IMPLEMENTED 2026-10-16 | Register (201) and login (`{user, csrf_token}`) need it; logout does not — the frontend reads only its status |
 | D35 | **Argon2 password hashing**; PBKDF2 kept second only to verify existing hashes | **IMPLEMENTED** 2026-10-04 | The spec asks for Argon2 or bcrypt. Django rehashes old PBKDF2 passwords on next login |
 | D36 | **All API routes under `/api/`** | **IMPLEMENTED** 2026-10-04 | The old `apps/` prefix leaked the Python package name into the URL space |
 | D37 | **Phase 0: foundations before the schema** | CONFIRMED 2026-10-04 | Migrations are written against Postgres rather than written on SQLite and redone |
@@ -114,8 +117,7 @@ recommendation, not yet accepted).
 
 | # | Question |
 |---|---|
-| Q1 | **Hosting provider and region** — must be UK or EEA; determines where Postgres lives |
-| Q2 | **Auth seam** — Next.js thin proxy (recommended) vs. browser→Python with CORS |
+| Q1 | **Hosting regions** — Render + Neon chosen (D39); confirm Frankfurt/London and the long-term host before launch |
 | Q4 | **Background job runner** — Celery + Redis, or lighter. Needed from phase 1 |
 | Q5 | **Transactional email provider** |
 | Q6 | **Error tracking provider** |
@@ -140,7 +142,7 @@ recommendation, not yet accepted).
 | Q20 | Domain name |
 | Q21 | Are the original brief's launch strategy and success metrics still current? |
 
-**Answered:** Q3 → D11 · Q8 → D35 · Q16 → D30 (Waseem) · Q18 → D31 (frontend has its own
+**Answered:** Q2 → D29 · Q3 → D11 · Q8 → D35 · Q16 → D30 (Waseem) · Q18 → D31 (frontend has its own
 developer and repo) · Q17 → D37 · Q19 → D36.
 
 ### Not addressed by any document

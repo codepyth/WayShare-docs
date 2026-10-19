@@ -17,6 +17,36 @@ endpoints, 18+ enforcement, GitHub repo, password hashing, folder paths. No code
 
 ---
 
+## 2026-10-19 — Docs brought up to date; lessons recorded
+
+**Added** — `PROJECT_CONTEXT.md` §17.3, mistakes not to repeat; §23 rule 17 (sync to
+`E:\Life\ws\documents\` after every change). **Changed** — every file now reflects the
+deployment and the frontend-integration decisions. No code changed.
+
+---
+
+## 2026-10-14/15 — Deployed: Render + Neon + GitHub Actions
+
+**Added** — `gunicorn`, `whitenoise`, `django-cors-headers`; `build.sh`; `.python-version`;
+`.github/workflows/ci.yml`. Settings: `RENDER_EXTERNAL_HOSTNAME`, `API_DOCS_ENABLED`,
+`DATABASE_URL` required when `DEBUG` is off, WhiteNoise + `STATIC_ROOT`, CORS/CSRF origins from
+env, HTTPS block (`SECURE_PROXY_SSL_HEADER`, SSL redirect, secure cookies). Live at
+`https://wayshare-be.onrender.com` on 2026-10-15 after the Render env vars and `bash build.sh`
+were set.
+
+---
+
+## 2026-10-16 — Frontend integration fixes (from the frontend developer's auth notes)
+
+**Added** — `GET /api/accounts/me/`. `LoginResponseSerializer` + `@extend_schema` so the contract
+shows login → `{user, csrf_token}` and register → `201`.
+
+**Changed** — `SESSION_COOKIE_AGE` = 14 days (explicit), `SESSION_SAVE_EVERY_REQUEST = True`
+(sliding expiry). Cookies back to `SameSite=Lax` — the frontend uses a Next.js same-origin
+proxy, so cookies are first-party. *(Previously `SameSite=None`.)* Auth seam decided (Q2).
+
+---
+
 ## 2026-10-09 — Login and logout APIs
 
 **Added** — `POST /api/accounts/login/` (returns `{user, csrf_token}`, sets the session cookie) and

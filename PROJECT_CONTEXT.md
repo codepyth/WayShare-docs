@@ -3,7 +3,7 @@
 **Single source of truth for WayShare.** Hand this file to an AI assistant or a new developer
 instead of re-explaining the project.
 
-- **Last updated:** 2026-10-12
+- **Last updated:** 2026-10-19
 - **Sources:** the specification documents (see §12), the backend source tree, `db.sqlite3`.
 - **Precedence:** this file beats `README.md`, `REQUIREMENTS.md`, `ARCHITECTURE.md`,
   `DECISIONS.md` and `CHANGELOG.md`. Those are short focused views of what is here.
@@ -38,7 +38,7 @@ instead of re-explaining the project.
 | **Market** | United Kingdom only |
 | **Launch corridor** | London ↔ Manchester |
 | **Stage** | Phase 0 (Foundations), in progress |
-| **Version control** | git. Public GitHub repo, pushed manually by Waseem. `docs/` is gitignored |
+| **Version control** | git. Public backend repo, pushed manually by Waseem. Project docs live outside it, in `E:\Life\ws\documents\` (private repo `WayShare-docs`) |
 | **Backend developer** | Waseem (Python, Django + DRF) |
 | **Frontend** | Separate repository, separate developer — out of scope here |
 
@@ -162,26 +162,26 @@ narrow. "If it is not in the current phase's in-scope column, it does not get a 
 
 ## 3. CURRENT TECHNOLOGY STACK
 
-Verified 2026-10-04, after phase 0 step 1; auth rows updated 2026-10-12.
+Verified 2026-10-19 (deployment and frontend-integration rows added).
 
 | Area | Technology | Version | Status | Notes |
 |---|---|---|---|---|
 | Backend | Django | 6.1.1 | **IN USE** | `settings.py` docstring says "Django 5.0" — that is `startproject` boilerplate |
 | API | Django REST Framework | 3.18.1 | **IN USE** | Session auth, `IsAuthenticated` by default; generic class-based views + per-use serializers |
 | Language | Python | 3.14.7 | IN USE | |
-| API contract | drf-spectacular | 0.30.0 | **IN USE** | `openapi.json` generated and committed (register, login, logout) |
+| API contract | drf-spectacular | 0.30.0 | **IN USE** | `openapi.json` generated and committed (register, login, logout, me). `@extend_schema` where a response differs from the input serializer (§17.3) |
 | Config | django-environ | 0.14.0 | **IN USE** | Reads `.env`; `SECRET_KEY` has no default |
-| Database (now) | SQLite | bundled | **INTERIM** | Fallback while `DATABASE_URL` is unset |
-| Database (target) | PostgreSQL | UNKNOWN | **NEXT STEP** | Local via docker compose; `psycopg` 3.3.6 installed |
-| Frontend | Next.js / React | UNKNOWN | **NOT STARTED** | No frontend code exists |
+| Database (local) | SQLite | bundled | **IN USE locally** | Fallback only while `DEBUG` is on and `DATABASE_URL` is unset |
+| Database (server) | PostgreSQL on **Neon** (free) | Neon default | **IN USE** 2026-10-15 | `DATABASE_URL` required when `DEBUG` is off; `psycopg` 3.3.6. Local Postgres via docker compose still deferred |
+| Frontend | Next.js / React | UNKNOWN | **IN PROGRESS** (separate repo, Mateen) | Calls the API through a **same-origin Next.js proxy** — §4 |
 | Frontend types | openapi-typescript | — | NOT STARTED | Generated from committed `openapi.json` |
 | Design system | CSS tokens + 12 components | — | **PROTOTYPED** | In the prototype HTML, ready to port |
 | Auth | Django sessions + Argon2 | — | **PARTIAL** | Custom `User`, Argon2, register/login/logout done; current user, change and reset password not yet |
 | Payments | Stripe Connect | — | PLANNED (phase 3) | |
 | Infrastructure | Docker / compose | — | **NOT STARTED** | Waseem installs Docker when the Postgres step arrives |
-| Cloud | UK or EEA region | — | **NOT CHOSEN** | Spec names Vercel EU region or AWS `eu-west-2` as examples |
-| CI/CD | — | — | **NOT STARTED** | Must regenerate TS types and fail on a stale client |
-| Version control | git | — | **IN USE** | Public GitHub repo; `docs/` gitignored |
+| Hosting | **Render** web service (free) | — | **IN USE** 2026-10-15 | `https://wayshare-be.onrender.com`. Gunicorn 26.2.0 + WhiteNoise 6.12.0; `build.sh`. Region to confirm (target Frankfurt) — §15 |
+| CI/CD | **GitHub Actions** + Render auto-deploy | — | **IN USE** 2026-10-14 | `.github/workflows/ci.yml`: Django check, missing-migration check, `openapi.json` up to date. Render deploys every push to `main` |
+| Version control | git | — | **IN USE** | Public backend repo; private docs repo `WayShare-docs` |
 | Error tracking | — | — | **NOT CHOSEN** | |
 | Background jobs | Celery + Redis, or lighter | — | **NOT CHOSEN** | Needed from phase 1 |
 | Transactional email | — | — | **NOT CHOSEN** | |
@@ -193,8 +193,9 @@ Verified 2026-10-04, after phase 0 step 1; auth rows updated 2026-10-12.
 
 **Installed** — `requirements.txt` in the project, direct dependencies only, pinned:
 `Django==6.1.1`, `djangorestframework==3.18.1`, `drf-spectacular==0.30.0`,
-`django-environ==0.14.0`, `argon2-cffi==25.1.0`, `psycopg[binary]==3.3.6`. Installed in
-`E:\Life\ws\start\myenv`.
+`django-environ==0.14.0`, `argon2-cffi==25.1.0`, `psycopg[binary]==3.3.6`; production:
+`gunicorn==26.2.0` (Linux only — use `runserver` on Windows), `whitenoise==6.12.0`,
+`django-cors-headers==4.9.0`. Installed in `E:\Life\ws\start\myenv`.
 
 ---
 
@@ -226,7 +227,12 @@ source of truth for every request and response shape. The frontend generates its
 types from that file — **nobody hand-writes a type on the frontend**. A contract change becomes
 a PR diff instead of a runtime surprise. Regenerate in CI so a stale client fails the build.
 
-**Auth across two origins — NOT CONFIRMED (§20 Q2):**
+**Auth across two origins — DECIDED 2026-10-16: option 1, the Next.js proxy.** Confirmed by the
+frontend developer's integration notes (`E:\Life\ws\BACKEND_AUTH_NOTES.md`). Consequences: the
+browser only talks to the frontend's origin; cookies are first-party on that origin
+(`SameSite=Lax`); **CORS is not used**; Django still sees the browser's `Origin` on writes, so
+**every frontend origin must be in `CSRF_TRUSTED_ORIGINS`**; the proxy must keep the trailing
+slash on `/api/...` paths.
 
 1. **Next.js as a thin proxy** (spec's recommendation for phases 1–5). Browser talks only to
    the Next.js origin; route handlers forward server-side. No CORS, simple same-site session
@@ -245,8 +251,9 @@ Either way, **sessions and password hashing live in Python. Do not implement aut
 
 ### Current actual architecture
 
-One Django project with DRF and drf-spectacular wired, one app, a SQLite file (until
-Postgres), no API endpoints yet. No frontend, no external services, no jobs, no deployment.
+Django + DRF on **Render** (Gunicorn, WhiteNoise) with **Neon** PostgreSQL; SQLite locally. One
+app (`accounts`) with register, login, logout and `me`. Frontend (separate repo) reaches it
+through its Next.js proxy. CI on GitHub Actions. No external services or jobs yet.
 
 ---
 
@@ -254,7 +261,8 @@ Postgres), no API endpoints yet. No frontend, no external services, no jobs, no 
 
 ```text
 E:\Life\ws\
-├── documents/                         # copy of docs/ + prototype + product .docx — §12.1
+├── documents/                         # THE project docs — this file, the other five .md, the
+│                                      #   product .docx, the prototype. Private repo WayShare-docs (§12.1)
 └── start\
     ├── myenv/                         # Python 3.14.7 virtualenv
     └── wayshare_backend/   (below)
@@ -265,12 +273,13 @@ E:\Life\ws\start\
     ├── manage.py
     ├── requirements.txt               # direct dependencies, pinned
     ├── openapi.json                   # generated by drf-spectacular, committed
+    ├── build.sh                       # Render build: install, collectstatic, migrate
+    ├── .python-version                # 3.14 — read by Render and GitHub Actions
+    ├── .github/workflows/ci.yml       # CI checks on push and PR
     ├── .gitignore
     ├── .env                           # local secrets — gitignored, never committed
     ├── .env.example                   # template for .env
     ├── README.md                      # public front page
-    ├── docs/                          # the v1 specification — PRIVATE, gitignored
-    │   └── PROJECT_CONTEXT.md (this file)  REQUIREMENTS.md  ARCHITECTURE.md  DECISIONS.md  CHANGELOG.md
     ├── apps/                          # __init__.py present
     │   └── accounts/                  # SCAFFOLDING User model — to be replaced (§11)
     │       ├── models.py managers.py serializers.py views.py urls.py admin.py apps.py tests.py
@@ -281,8 +290,9 @@ E:\Life\ws\start\
 
 **Repo shape (CONFIRMED 2026-10-07):** this folder is its own **public** backend repository.
 The Next.js frontend is a **separate repository** with its own developer. The committed
-`openapi.json` here is the contract the frontend generates its types from. `docs/` is
-**gitignored** — internal and never pushed.
+`openapi.json` here is the contract the frontend generates its types from. **No project docs
+live in this repo** — they are in `E:\Life\ws\documents\` (since 2026-10-19). `/docs/` stays in
+`.gitignore` as a safety net.
 
 ---
 
@@ -409,8 +419,8 @@ unique `Trip.reference` and `Booking.reference`; indexes on whatever route + dat
 | `POST` | `/api/accounts/register/` | `RegisterAPI` → `RegisterSerializer`. Body: `name`, `email`, `password`, `is_adult_confirmed`. Returns `201` with `id`, `name`, `email`. Email lowercased + duplicate check, Django password validators, 18+ must be `true` | none (`AllowAny`) | **WORKING** 2026-10-09 |
 | `POST` | `/api/accounts/login/` | `LoginAPI` → `UserLoginSerializer` (`authenticate()`; rejects suspended/deleted; one generic error) → `login()`. Returns `200` `{user, csrf_token}`; sets `sessionid` (HttpOnly) + `csrftoken` cookies | none (`AllowAny`) | **WORKING** 2026-10-09 |
 | `POST` | `/api/accounts/logout/` | `LogoutAPI(APIView)` → `logout()`. Returns `200` `{message}`. Needs `X-CSRFToken` header | session | **WORKING** 2026-10-09 |
-| `GET` | `/api/schema/` | Live OpenAPI schema (drf-spectacular) | none | **DEBUG only** |
-| `GET` | `/api/docs/` | Swagger UI over the schema | none | **DEBUG only** |
+| `GET` | `/api/accounts/me/` | `MeAPI(RetrieveAPIView)` → `UserSerializer` of `request.user`. Logged out → `403` `{detail}` (DRF session auth answers 403, not 401) | session | **WORKING** 2026-10-16 |
+| `GET` | `/api/schema/`, `/api/docs/` | Live OpenAPI schema and Swagger UI | none | when `API_DOCS_ENABLED` (on, on Render) |
 
 Every API route lives under **`/api/`** (decided 2026-10-04). DRF denies by default
 (`IsAuthenticated`); a public endpoint must opt out explicitly. The old scaffolding endpoint
@@ -454,8 +464,13 @@ Note `#/bookings/:ref` is keyed by the **human reference**, not the uuid.
 ### 8.1 Current decision
 
 **Session cookies**, hashed passwords, password reset. Sessions and password hashing live in
-Python. If the Next.js proxy shape is chosen, Next.js holds a same-site session cookie and
-forwards server-side; it does not run its own auth.
+Python. The frontend uses the Next.js proxy (§4): the session cookie lives on the frontend's
+origin and Next.js forwards it server-side; it does not run its own auth.
+
+**Session settings (2026-10-16):** `SESSION_COOKIE_AGE` = 14 days, `SESSION_SAVE_EVERY_REQUEST =
+True` (sliding — only inactive users expire), `HttpOnly`, `Secure` and `SameSite=Lax` in
+production. Login returns `{user, csrf_token}`; writes send `X-CSRFToken`. `GET /me/` while
+logged out returns **403** (DRF session auth sends no `WWW-Authenticate`, so never 401).
 
 ### 8.2 Not JWT
 
@@ -474,8 +489,9 @@ scheme alongside sessions is **NOT ADDRESSED** by any document. Not a phase 0–
 | `UserManager` | **COMPLETE** |
 | Password hashing | **Argon2** (`argon2-cffi`). PBKDF2 kept second only so existing hashes verify; rehashed on login |
 | Register / login / logout | **COMPLETE** 2026-10-09 — §7.1 |
-| Current user (`me/`), change password, password reset | **NOT STARTED** — next |
-| Session cookie configuration | **NOT STARTED** — defaults only |
+| Current user (`me/`) | **COMPLETE** 2026-10-16 |
+| Change password, password reset | **NOT STARTED** — next |
+| Session cookie configuration | **COMPLETE** 2026-10-16 — 14 days, sliding, Secure, Lax |
 | 18+ enforcement | **Enforced at registration** — `is_adult_confirmed` must be `true` |
 | Permissions / RBAC | `PermissionsMixin` available; no project-specific permissions defined |
 
@@ -499,9 +515,9 @@ engineering requirements.
 | **Secrets** | Environment variables from day one, never in the repo. Separate keys per environment | 0 | ✓ Read from `.env` (gitignored); no default; key rotated 2026-10-04 |
 | **Debug** | `DEBUG=False` outside development; real `ALLOWED_HOSTS` | 0 | ✓ Env-driven; `DEBUG` is false unless set |
 | **Password storage** | Argon2 or bcrypt, "never reversible" | 0 | ✓ Argon2 |
-| **Transport** | HTTPS everywhere; `SECURE_SSL_REDIRECT`, `SECURE_HSTS_SECONDS`, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` | 0 | ❌ No `SECURE_*` settings |
-| **Session cookies** | `HttpOnly` (Django default), `Secure`, `SameSite=Lax`, a deliberate age | 0 | ⚠ Defaults only |
-| **CSRF** | Django middleware is enabled; keep it on for cookie-authenticated writes. If the browser→Python shape is chosen, configure `CSRF_TRUSTED_ORIGINS` | 0 | ✓ Middleware present |
+| **Transport** | HTTPS everywhere; `SECURE_SSL_REDIRECT`, `SECURE_HSTS_SECONDS`, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` | 0 | ✓ When `DEBUG` is off: `SECURE_PROXY_SSL_HEADER`, `SECURE_SSL_REDIRECT`, secure cookies. HSTS not set yet (shared `onrender.com` host; add with a real domain) |
+| **Session cookies** | `HttpOnly` (Django default), `Secure`, `SameSite=Lax`, a deliberate age | 0 | ✓ `HttpOnly`, `Secure`, `Lax`, 14 days sliding |
+| **CSRF** | Django middleware is enabled; keep it on for cookie-authenticated writes. Every frontend origin in `CSRF_TRUSTED_ORIGINS` (the proxy forwards the browser's `Origin`) | 0 | ✓ Middleware on; `CSRF_TRUSTED_ORIGINS` from env — on Render: `http://localhost:3000` + the production frontend URL |
 | **Authorization on every endpoint** | Default-deny; no endpoint exposes user data without a check | 0 | ✓ DRF default `IsAuthenticated`; open test endpoint deleted |
 | **PII exposure** | Contact details only after acceptance; never leak soft-deleted or suspended users | 1 | ✓ `UserSerializer` uses an explicit field allowlist; login rejects suspended and deleted users |
 | **Enumeration** | uuid PKs plus human references so sequential ids never leak volume | 0 | ⚠ `User.id` is a uuid; references not built |
@@ -509,7 +525,7 @@ engineering requirements.
 | **Data minimisation** | Collect only what a phase needs. ID documents and selfies deferred to phase 5 precisely to avoid holding special-category data early | 5 | ✓ By sequencing |
 | **Biometric data** | Selfie matching is special category under UK GDPR — explicit consent, DPIA, short retention | 5 | Deferred |
 | **Retention & deletion** | Soft delete; hard delete is a scheduled job honouring a written retention schedule; account deletion + data export routes | 2 | ⚠ `deleted_at` exists; no job, no schedule |
-| **Data residency** | UK or EEA for app and database | 0 | ❌ Not chosen |
+| **Data residency** | UK or EEA for app and database | 0 | ⚠ Render + Neon chosen; regions to confirm (target Frankfurt + London) |
 | **Payment data** | Never touch card data — Stripe holds funds and PAN. Do not build wallets or stored balances | 3 | By design |
 | **File uploads** | Handoff photos: validate type and size, store outside the web root, serve via signed URLs, and **block deletion while a dispute window is open** | 4 | Not started |
 | **Rate limiting / abuse** | **NOT SPECIFIED** in any document. Needed at least on login, registration, password reset and SMS verification | 2 | ❌ §20 Q24 |
@@ -628,14 +644,16 @@ overstating protection.
 | Django admin registration | 0/2 | **PARTIAL** — bare `ModelAdmin`, no list_display/filters/search |
 | Full schema (12 remaining tables) | 0 | **NOT STARTED** — phase 0's biggest deliverable |
 | `AuditLog` | 0 | **NOT STARTED** |
-| PostgreSQL | 0 | **DEFERRED** by Waseem — docker compose |
+| PostgreSQL | 0 | **ON SERVER** (Neon, 2026-10-15); local docker compose deferred |
 | Env-based settings | 0 | **COMPLETED** 2026-10-04 |
 | DRF wiring + OpenAPI schema | 0 | **COMPLETED** 2026-10-04 — regenerated with each endpoint |
-| Version control | 0 | **COMPLETED** — public GitHub repo, pushed manually; `docs/` gitignored |
-| CI, 3 environments, error tracking | 0 | **NOT STARTED** |
+| Version control | 0 | **COMPLETED** — public backend repo, pushed manually; private docs repo |
+| CI | 0 | **COMPLETED** 2026-10-14 — GitHub Actions |
+| Deployment | 0 | **LIVE** 2026-10-15 — Render + Neon, one environment (no separate staging/prod yet) |
+| 3 environments, error tracking | 0 | **NOT STARTED** |
 | `docker compose`, seed script | 0 | **NOT STARTED** |
 | Design system (tokens + 12 components) | 0 | **PROTOTYPED, not production** |
-| Auth endpoints | 0 | **PARTIAL** — register, login, logout done 2026-10-09; current user, change and reset password next |
+| Auth endpoints | 0 | **PARTIAL** — register, login, logout (2026-10-09), me (2026-10-16); change and reset password next |
 | Phase 1 ride loop — vehicle, post trip + live cap, browse, request, accept/decline, contact reveal, cancel, dual completion | 1 | **NOT STARTED** — all fully prototyped |
 | Transactional email (5 templates) | 1 | **NOT STARTED** |
 | Request expiry job | 1 | **NOT STARTED** |
@@ -649,32 +667,38 @@ overstating protection.
 
 ## 11. CURRENT IMPLEMENTATION
 
-Read directly from source, 2026-10-04; auth parts updated 2026-10-12.
+Read directly from source, 2026-10-19.
 
 > **The `User` model is scaffolding** — the phase 0 schema pass rewrites it. Settings and URLs
 > were rebuilt properly in phase 0 step 1. §17.2 lists what to drop and what to carry forward.
 
 **`wayshare_backend/settings.py`** — `django-environ` reads `.env`. `DJANGO_SECRET_KEY`
 (required, no default), `DJANGO_DEBUG` (default false), `DJANGO_ALLOWED_HOSTS`;
-`DATABASES` from `DATABASE_URL`, falling back to SQLite while it is unset; `INSTALLED_APPS` =
-six contrib apps + `rest_framework` + `drf_spectacular` + `apps.accounts`;
+`DATABASES` from `DATABASE_URL` (required when `DEBUG` is off; SQLite fallback locally);
+`RENDER_EXTERNAL_HOSTNAME` appended to `ALLOWED_HOSTS`; `API_DOCS_ENABLED` (default = `DEBUG`);
+`INSTALLED_APPS` = six contrib apps + `rest_framework` + `drf_spectacular` + `corsheaders` +
+`apps.accounts`; middleware adds WhiteNoise and CORS; `STATIC_ROOT` + WhiteNoise compressed
+manifest storage; `CSRF_TRUSTED_ORIGINS` / `CORS_ALLOWED_ORIGINS` from env; sessions 14 days,
+sliding;
 `AUTH_USER_MODEL="accounts.User"`; `PASSWORD_HASHERS` = Argon2, then PBKDF2; `REST_FRAMEWORK`
 = session auth, `IsAuthenticated`, spectacular schema; `en-gb` / `Europe/London` /
-`USE_TZ=True`. No `SECURE_*` settings yet (they arrive with real environments).
+`USE_TZ=True`. When `DEBUG` is off: `SECURE_PROXY_SSL_HEADER`, `SECURE_SSL_REDIRECT`,
+`SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` (SameSite left at the `Lax` default).
 
 **`wayshare_backend/urls.py`** — `admin/`, `api/accounts/` (includes `apps/accounts/urls.py`), plus
-`api/schema/` and `api/docs/` when `DEBUG`.
+`api/schema/` and `api/docs/` when `API_DOCS_ENABLED`.
 
 **`apps/accounts/`** — `models.py` (`User`, §6.2) · `managers.py` (`UserManager`) · `views.py`
-(`RegisterAPI`, `LoginAPI`, `LogoutAPI`) · `serializers.py` (`RegisterSerializer`,
-`UserLoginSerializer`, `UserSerializer`) · `urls.py` (`register/`, `login/`, `logout/`) · `admin.py`
+(`RegisterAPI`, `LoginAPI`, `LogoutAPI`, `MeAPI`) · `serializers.py` (`RegisterSerializer`,
+`UserLoginSerializer`, `UserSerializer`, `LoginResponseSerializer` — docs only) · `urls.py`
+(`register/`, `login/`, `logout/`, `me/`) · `admin.py`
 (`class UserAdmin(admin.ModelAdmin): pass`) · `apps.py` (`name="apps.accounts"`,
 `label="accounts"` — the explicit label is what makes `AUTH_USER_MODEL` resolve) · `tests.py`
 (empty stub) · `migrations/0001_initial.py` (applied).
 
 **Not implemented anywhere:** viewsets, routers, custom permission classes, forms,
 services, signals, management commands, tasks, email templates, fixtures, seed scripts,
-Dockerfiles, CI config, frontend code.
+Dockerfiles, tests.
 
 ---
 
@@ -682,8 +706,9 @@ Dockerfiles, CI config, frontend code.
 
 ### 12.1 `E:\Life\ws\documents\`
 
-A copy of the six specification files (identical to `docs/` — when one changes, copy it
-across), plus the two files below.
+**The single home of the project documentation** (since 2026-10-19; the duplicate
+`wayshare_backend\docs\` was deleted). The six specification files, plus the two files below.
+Its own private repo, `github.com/codepyth/WayShare-docs`. Update these files directly.
 
 **`wayshare-phase1-prototype.html`** — **CURRENT reference implementation.** 1,786 lines, single
 file, no build step, unchanged since 2026-09-10. A complete phase-1 flow in `localStorage`:
@@ -723,21 +748,25 @@ cannot happen by accident. Reasoning for each is in `DECISIONS.md`.
 | Rollout | Weeks 1–8, 9–16, months 4–5, 6+ | **Seven gated phases, no week numbers** |
 | Phase 4 | *Adds passenger bookings* after parcels | **The exact inversion v1 corrects** |
 
-### 12.3 Documentation and config in this repo
+### 12.3 Documentation and config
 
 | File | Purpose |
 |---|---|
-| `docs/` | **Private, gitignored.** The specification files below, plus `docs/README.md` (internal index and conventions) |
-| `README.md` (root) | Public, portfolio-facing — contains nothing confidential |
+| **In `E:\Life\ws\documents\` (private)** | |
 | `PROJECT_CONTEXT.md` | This file — **primary**, self-contained, the v1 specification |
-| `README.md` | Orientation, local run, the rules that do not bend |
+| `README.md` | Internal index: orientation, local run, the rules that do not bend, conventions |
 | `REQUIREMENTS.md` | Phase checklists in copy-into-an-issue form + legal register |
 | `ARCHITECTURE.md` | Diagrams, the Next.js↔Python seam, data architecture |
 | `DECISIONS.md` | Decisions made · rejected approaches · open questions |
 | `CHANGELOG.md` | What changed and when |
+| **In the backend repo (public)** | |
+| `README.md` | Public, portfolio-facing — contains nothing confidential |
 | `.gitignore` | Written **before** `git init` so secrets and the SQLite file never entered history |
 | `requirements.txt` | Direct dependencies, pinned |
-| `openapi.json` | The API contract, generated by `manage.py spectacular`, committed |
+| `openapi.json` | The API contract, generated by `manage.py spectacular`, committed. CI fails if stale |
+| `build.sh` | Render's build command: install, `collectstatic`, `migrate` |
+| `.python-version` | Python 3.14 for Render and GitHub Actions |
+| `.github/workflows/ci.yml` | CI on every push to `main`/`wdev` and every PR |
 | `.env.example` | Variable names and placeholders. The real `.env` is local and gitignored |
 
 ---
@@ -764,7 +793,11 @@ with a freshly generated key. `.env.example` is the template. **Values are never
 | `DJANGO_SECRET_KEY` | Signing key — **in use, required** | 0 |
 | `DJANGO_DEBUG` | Debug toggle per environment — **in use** | 0 |
 | `DJANGO_ALLOWED_HOSTS` | Host allowlist — **in use** | 0 |
-| `DATABASE_URL` | Postgres connection — **read; unset locally until docker compose** | 0 |
+| `DATABASE_URL` | Postgres connection — **required on the server** (Neon, without connection pooling); unset locally | 0 |
+| `API_DOCS_ENABLED` | Swagger at `/api/docs/` — default = `DJANGO_DEBUG`; `true` on Render | 0 |
+| `CSRF_TRUSTED_ORIGINS` | Every frontend origin, comma-separated, no trailing slash — `http://localhost:3000` + production URL | 0 |
+| `CORS_ALLOWED_ORIGINS` | Only needed if a browser calls the API directly; unused with the proxy | 0 |
+| `RENDER_EXTERNAL_HOSTNAME` | Set **by Render**, never by hand — appended to `ALLOWED_HOSTS` | 0 |
 | Error tracking DSN | Error reporting | 0 |
 | Email provider key | Transactional email | 1 |
 | Routing/distance API key | `distance_miles` | 1 |
@@ -773,8 +806,8 @@ with a freshly generated key. `.env.example` is the template. **Values are never
 | `STRIPE_SECRET_KEY` + webhook secret | Payments | 3 |
 | Object storage credentials | Handoff photos | 4 |
 
-**Three environments** (dev/staging/prod) are required by phase 0. **None exist.** Hosting
-provider and region **NOT CHOSEN** — must be UK or EEA.
+**Environments:** local (`.env`) and one Render service (variables set in Render → Environment;
+`.env` is never uploaded). Separate staging and production do not exist yet.
 
 ---
 
@@ -783,11 +816,11 @@ provider and region **NOT CHOSEN** — must be UK or EEA.
 Installed: see §3. **Needed and not yet installed:**
 
 **Python** — a background job runner · Stripe SDK (phase 3) · email and SMS SDKs · dev
-tooling (linter, test runner) when CI is set up.
+tooling (linter, test runner) when wanted.
 
 **JavaScript** — Next.js, React, `openapi-typescript`, and a mocking tool (Prism or MSW) to
 serve responses straight from `openapi.json` so the frontend never waits for a real endpoint.
-None installed; no frontend project exists.
+These belong to the separate frontend repo.
 
 `requirements.txt` lives in the project, direct dependencies only. Split dev/prod when dev
 tooling arrives. The old flat `pip freeze` at `E:\Life\ws\start\requirements.txt` is unused.
@@ -796,23 +829,23 @@ tooling arrives. The old flat `pip freeze` at `E:\Life\ws\start\requirements.txt
 
 ## 15. DEPLOYMENT
 
-**Nothing is deployed. Nothing is configured.**
+**Live since 2026-10-15:** `https://wayshare-be.onrender.com` — docs at `/api/docs/`.
 
 | Item | Status |
 |---|---|
-| Hosting provider + region | **NOT CHOSEN** — must be UK or EEA |
-| Postgres hosting | **NOT CHOSEN** — same region as the app |
-| Domain | **NOT PROVIDED** |
-| `docker compose` (Postgres + API + web) | **NOT STARTED** |
-| Dockerfile | **NOT STARTED** |
-| WSGI/ASGI server | **NOT CHOSEN** — `wsgi.py`/`asgi.py` are stock stubs |
-| CI/CD | **NOT STARTED** — must regenerate TS types and fail on a stale client |
-| Version control | Public GitHub repo, pushed manually by Waseem |
-| Three environments | **NOT STARTED** |
+| Hosting | **Render** web service, free tier. Sleeps after ~15 min idle; first request then takes up to a minute. Region to confirm (target Frankfurt) |
+| Postgres | **Neon**, free tier. Region to confirm (target London). Use the connection string **without** pooling |
+| Render settings | Branch `main` · Build `bash build.sh` · Start `gunicorn wayshare_backend.wsgi:application` · env: `DJANGO_SECRET_KEY` (its own key), `DJANGO_DEBUG=false`, `DATABASE_URL`, `API_DOCS_ENABLED=true`, `CSRF_TRUSTED_ORIGINS`, `CORS_ALLOWED_ORIGINS` |
+| CI | GitHub Actions `ci.yml` — check, missing migrations, `openapi.json` up to date |
+| CD | Render auto-deploys every push to `main`. Not yet gated on CI passing |
+| Branching | Work on `wdev`, merge to `main` to deploy |
+| Static files | `collectstatic` → `staticfiles/`, served by WhiteNoise |
+| HTTPS | Render terminates TLS; `SECURE_PROXY_SSL_HEADER` + redirect. HSTS not set |
+| Domain | **NOT PROVIDED** — `onrender.com` for now |
+| `docker compose`, Dockerfile | **NOT STARTED** |
+| Staging + production split | **NOT STARTED** — one service today |
 | Error tracking | **NOT CHOSEN** |
-| Static/media serving | `STATIC_URL` only; no `STATIC_ROOT`, no media config |
-| SSL/HTTPS | **NOT CONFIGURED** — no `SECURE_*` settings (§8.5) |
-| Preview deploy per PR | **NOT STARTED** |
+| Admin superuser on Render | **NOT CREATED** — the free tier has no shell |
 
 **Phase 0 done-when:** an empty app deployed at the real domain on UK/EEA infrastructure, where
 a user can register and log in.
@@ -848,10 +881,10 @@ Verified 2026-10-04, after phase 0 step 1. Split into two groups, because they n
 |---|---|---|---|---|
 | 1 | **Secret key in source** | `SECRET_KEY = 'django-insecure-…'` literal in `settings.py` | **FIXED 2026-10-04** | Read from `DJANGO_SECRET_KEY`; old key discarded; done before `git init` |
 | 2 | **`DEBUG=True`, `ALLOWED_HOSTS=[]`** | `startproject` defaults never replaced | **FIXED 2026-10-04** | Env-driven per environment |
-| 3 | **No HTTPS or cookie hardening** | No `SECURE_SSL_REDIRECT`, `SECURE_HSTS_SECONDS`, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` | **OPEN — security** | Add when environments exist (§8.5) |
+| 3 | **No HTTPS or cookie hardening** | No `SECURE_SSL_REDIRECT`, `SECURE_HSTS_SECONDS`, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` | **FIXED 2026-10-14** | Production block in `settings.py`; HSTS deferred to a real domain |
 | 4 | **No version control** | `git rev-parse` → "not a git repository". No history, branches, PRs or CI | **FIXED 2026-10-04** | Local git initialised after env vars; public GitHub repo since 2026-10-07 |
 | 5 | **No `AuditLog`** | Phase 0 requires a row on every state transition | **OPEN — blocking** | Build with the schema. **History cannot be backfilled** |
-| 6 | **SQLite, not Postgres** | Contradicts the target architecture | **OPEN — architectural** | Switch **before** authoring the 12 models, so migrations are written against the real database |
+| 6 | **SQLite, not Postgres** | Contradicts the target architecture | **PARTLY FIXED** — Neon on the server 2026-10-15 | Local docker compose still deferred; author the 12 models against Postgres |
 | 7 | **DRF installed but not wired** | Importable, absent from `INSTALLED_APPS`; no serializers or routers | **FIXED 2026-10-04** | In `INSTALLED_APPS` with `drf-spectacular` |
 | 8 | **Password hashing not per spec** | Spec says Argon2 or bcrypt; Django default is PBKDF2 | **FIXED 2026-10-04** | Argon2 first in `PASSWORD_HASHERS` |
 | 9 | **`apps/` has no `__init__.py`** | Resolves only as an implicit namespace package | **FIXED 2026-10-04** | File added |
@@ -877,6 +910,23 @@ by accident, **not** as a work queue.
 key** — plus `en-gb` / `Europe/London` / `USE_TZ=True`. The v1 `User` field list in §6.2 is
 a good starting point for the real model.
 
+### 17.3 Mistakes made — do not repeat
+
+Each was caught in review, by the frontend developer, or in production. **Read before writing
+an endpoint or touching settings.**
+
+| Mistake | How it showed | Rule from now on |
+|---|---|---|
+| Configured cookies and CORS for direct browser→API calls (`SameSite=None`) without asking how the frontend calls the API | Frontend notes, 2026-10-16: it uses a Next.js proxy | **Confirm the frontend's call path first.** Proxy → `SameSite=Lax`, no CORS, frontend origins in `CSRF_TRUSTED_ORIGINS` |
+| Frontend origin missing from `CSRF_TRUSTED_ORIGINS` | Logout → 403 "Origin checking failed" through the proxy | Every frontend origin (local + production) goes in `CSRF_TRUSTED_ORIGINS` on **every** environment |
+| `openapi.json` documented register as 200 and login as its *input* serializer | Frontend's generated types were wrong | drf-spectacular infers the response from `serializer_class`. When the response differs or the status isn't 200, add `@extend_schema(responses=...)`. **Check documented codes after every endpoint** — the frontend builds its types from them |
+| No `GET /me/`; session age left implicit and fixed | Frontend couldn't validate a session; active users logged out after 14 days | An auth API is at least register + login + logout + me. Set `SESSION_COOKIE_AGE` and `SESSION_SAVE_EVERY_REQUEST` deliberately |
+| `UserSerializer` with `fields = '__all__'` | Login returned the password hash | **Allowlist** fields in every response serializer; never `'__all__'` or `exclude` |
+| Logout as `GET`; logout returning `204` with a body; a trailing comma making the response a tuple | Review, 2026-10-09 | State changes are `POST`. `204` has no body — use `200` for a message. Read what `Response(...)` actually serialises |
+| Positional arguments to `create_user(email, name, password)` in the wrong order | Review — would have created users with name and email swapped, silently | Call managers with **keyword** arguments |
+| `docs/` pushed to the public repo | Business spec public for 3 days (2026-10-04 → 07); repo deleted and recreated | Project docs live **outside** the backend repo, in `E:\Life\ws\documents\` (private `WayShare-docs`); `/docs/` stays gitignored as a safety net |
+| Docs not updated after the deployment and frontend fixes; `E:\Life\ws\documents\` not synced | Found 2026-10-19 | After every change, update `E:\Life\ws\documents\` (§23 rule 17). Two copies drift — keep one (done 2026-10-19) |
+
 ---
 
 ## 18. IMPORTANT DECISIONS
@@ -889,7 +939,8 @@ Full log with reasoning in `DECISIONS.md`. The ones that constrain everything el
 | **Cash phases 1–2, payments phase 3** | CURRENT | The platform stays a noticeboard plus a record, not a payment institution. Phases 1–2 earn nothing by design |
 | **Phase 2 is the public launch gate** | CURRENT | Opening to strangers without verification, reporting and terms is the first-time-founder mistake |
 | **Django + DRF**, not FastAPI | **IMPLEMENTED** | The reason is phase 2: Django admin gives the admin console almost free, and that is a real line item on the launch gate |
-| **PostgreSQL**, UK/EEA | CURRENT — next step | *Current actual: SQLite fallback.* Local Postgres via docker compose |
+| **PostgreSQL**, UK/EEA | **ON SERVER** (Neon) | Local Postgres via docker compose deferred |
+| **Render + Neon + GitHub Actions** for hosting, database and CI | CONFIRMED 2026-10-14 | Free tiers, deploy from GitHub, UK/EU regions available. Answers Q1 for now |
 | **Session cookies**, not JWT | CURRENT | Sessions and hashing live in Python; do not implement auth twice |
 | **Argon2 password hashing** | **IMPLEMENTED** | Spec requirement; PBKDF2 kept only to verify old hashes |
 | **All API routes under `/api/`** | **IMPLEMENTED** | Conventional; keeps the package name out of the URL space |
@@ -902,15 +953,16 @@ Full log with reasoning in `DECISIONS.md`. The ones that constrain everything el
 | **uuid PKs + human references** | PARTIAL | Sequential ids leak volume; uuids are unusable over the phone |
 | **Soft delete** | FIELD DONE | Needed for disputes and rights requests |
 | **Python owns every business rule** | CURRENT | Two copies of a rule become two different rules; only one is enforceable |
-| **OpenAPI generated from Python, committed** | PARTIAL — committed; CI not built | A contract change becomes a PR diff, not a runtime surprise |
+| **OpenAPI generated from Python, committed** | **IMPLEMENTED** — CI fails if stale | A contract change becomes a PR diff, not a runtime surprise |
 | **Backend in its own public repo; frontend in a separate repo** | CONFIRMED 2026-10-07 | Different developers, different repos; `openapi.json` is the contract between them |
-| **`docs/` never pushed** | CONFIRMED 2026-10-07 | The repo is public; the spec holds the business plan |
+| **Project docs outside the backend repo** — `E:\Life\ws\documents\`, private `WayShare-docs` | CONFIRMED 2026-10-19 | The backend repo is public; the spec holds the business plan. One copy, so nothing drifts |
 | **Cost-share cap, client and server** | CURRENT — **not implemented** | A client-side-only cap is not a control |
 | **18+ only** | ENFORCED at registration | Removes a tier of OSA children's-risk duties |
 | **WCAG 2.2 AA from the first component** | CURRENT | Equality Act 2010 makes AA defensible; retrofitting is expensive |
 | **One corridor at launch** | CURRENT | Launched broadly, a marketplace has density nowhere |
 | **No week-number estimates** | CURRENT | An invented estimate becomes fiction to feel behind against |
-| **Next.js as a thin proxy** (phases 1–5) | **RECOMMENDED, NOT CONFIRMED** | No CORS, same-site cookie, no tokens in client JS |
+| **Next.js as a thin proxy** (phases 1–5) | **CONFIRMED 2026-10-16** by the frontend | No CORS, first-party `Lax` cookie, no tokens in client JS; frontend origins in `CSRF_TRUSTED_ORIGINS` |
+| **Sessions: 14 days, sliding** | **IMPLEMENTED** 2026-10-16 | Active users stay logged in; deleting a session revokes access immediately (phase 2 "suspend within minutes") |
 | **These files are the v1 specification** | CONFIRMED 2026-10-04 | Final and complete. The product .docx was rewritten to match on 2026-10-12 (§12.1) |
 | **Waseem is the backend developer** (Django + DRF) | CONFIRMED 2026-10-07 | Answers Q16 |
 | **Phase 0: foundations before the schema** | CONFIRMED 2026-10-04 | Migrations get written against Postgres, not rewritten |
@@ -940,8 +992,7 @@ priority listing · multi-language support.
 
 | # | Question |
 |---|---|
-| Q1 | **Hosting provider and region** (UK or EEA). Determines where Postgres lives |
-| Q2 | **Auth seam** — Next.js thin proxy (recommended) vs. browser→Python with CORS |
+| Q1 | **Hosting regions** — Render + Neon chosen 2026-10-14; confirm they are Frankfurt/London, and decide the long-term host before launch |
 | Q4 | **Background job runner** — Celery + Redis, or lighter. Needed from phase 1 |
 | Q5 | **Transactional email provider** |
 | Q6 | **Error tracking provider** |
@@ -968,7 +1019,7 @@ priority listing · multi-language support.
 
 ### Answered
 
-Q3 backend in its own public repo, frontend in a separate repo · Q8 Argon2 · Q16 Waseem builds
+Q2 (2026-10-16) **Next.js thin proxy**: the browser calls the frontend's origin, which forwards `/api/*` to Django; cookies first-party, CORS unused, frontend origins in `CSRF_TRUSTED_ORIGINS` · Q3 backend in its own public repo, frontend in a separate repo · Q8 Argon2 · Q16 Waseem builds
 the backend (Django + DRF) · Q17 foundations before the schema · Q18 the frontend has its own
 developer and repo · Q19 `/api/`.
 
@@ -991,19 +1042,19 @@ PK are correct) · **phase 0 step 1 (2026-10-04):** settings from `.env` with a 
 open test endpoint deleted · `apps/__init__.py` · DRF + drf-spectacular wired, deny by default
 · Argon2 · `/api/` prefix · curated `requirements.txt` · `openapi.json` committed · local git
 with a first commit · public GitHub repo (2026-10-07) · register, login and logout APIs
-(2026-10-09) · the design system, phase-1 flow and cost-share cap **prototyped**.
+(2026-10-09) · **deployed** on Render + Neon with GitHub Actions CI (2026-10-14/15) · frontend
+integration fixes and `me/` (2026-10-16) · the design system, phase-1 flow and cost-share cap
+**prototyped**.
 
-**Remaining:** the rest of auth (current user, change and reset password), local Postgres via
-docker compose (deferred), then the 12 models including `AuditLog`, CI, three environments,
-error tracking, seed script, and the company/ICO/hosting decisions. The design system goes into
+**Remaining:** change and reset password, local Postgres via docker compose (deferred), then
+the 12 models including `AuditLog`, a staging/production split, error tracking, seed script,
+and the company/ICO decisions. The design system goes into
 the separate frontend repo.
 
-**Blockers:** none technical. Nothing should be *deployed* until Q1 (hosting) and Q2 (auth
-seam) are settled.
+**Blockers:** none technical.
 
 **In progress (2026-10-09):** auth API, built by Waseem in the style of their old project
-(generic CBVs, per-use serializers, per-app `urls.py`). **Register, login, logout done.** Next: current user
-(`me/`), change password. Docker/Postgres deferred by Waseem.
+(generic CBVs, per-use serializers, per-app `urls.py`). **Register, login, logout, me done.** Next: change password. Docker/Postgres deferred by Waseem.
 
 ---
 
@@ -1016,7 +1067,7 @@ seam) are settled.
 
 **Immediate**
 
-1. Finish auth: current user (`me/`), change password, password reset.
+1. Finish auth: change password, password reset.
 2. Waseem installs Docker; add `docker-compose.yml` with Postgres, set `DATABASE_URL`, and
    migrate **before** authoring more migrations. *(Issue 6 — deferred by Waseem for now)*
 
@@ -1028,10 +1079,11 @@ seam) are settled.
 8. Wire `AuditLog` so every state transition writes a row.
 9. Implement the cost-share cap as a server-side validator, persisting the rate and formula
    version per trip.
-10. Add the `SECURE_*` / cookie settings from §8.5 once real environments exist.
-11. Regenerate and commit `openapi.json` on every API change; CI fails if it is stale.
+11. Regenerate and commit `openapi.json` on every API change (CI fails if stale); check the
+    documented response codes and shapes (§17.3).
 12. Write the seed script producing identical demo data for backend and frontend.
-14. Stand up dev/staging/prod in the chosen UK/EEA region with error tracking.
+14. Split staging and production, confirm regions, add error tracking; gate Render deploys on
+    CI passing.
 
 **Future**
 
@@ -1078,10 +1130,37 @@ seam) are settled.
     model.
 15. **Never put secrets in this file, the repo, or any generated document.**
 16. **Keep this file current** and append to the Context Update Log below.
+17. **After every change, update the files in `E:\Life\ws\documents\`** (the only copy).
+    Read §17.3 before writing an endpoint or touching settings.
 
 ---
 
 ## CONTEXT UPDATE LOG
+
+### 2026-10-19 — One home for the docs
+
+**Change:** `E:\Life\ws\documents\` is now the only copy of the project documentation. The
+identical duplicate in `wayshare_backend\docs\` was deleted.
+
+**Previous:** Two copies that had to be synced by hand — and drifted (§17.3).
+
+**Reason:** the user asked to keep project information in one folder, outside the backend repo.
+
+**Affected:** path references in all docs. No code changed.
+
+### 2026-10-19 — Deployment, frontend integration and lessons recorded
+
+**Change:** Recorded the Render + Neon + GitHub Actions deployment (2026-10-14/15) and the
+frontend-integration fixes (2026-10-16): Next.js proxy confirmed (Q2), `SameSite=Lax`,
+`CSRF_TRUSTED_ORIGINS`, sessions 14 days sliding, `GET /me/`, accurate OpenAPI for register and
+login. Added §17.3, the list of mistakes not to repeat, and §23 rule 17.
+
+**Previous:** These files said nothing was deployed, Q1/Q2 were open and cookies were defaults;
+`E:\Life\ws\documents\` had not been synced since 2026-10-12.
+
+**Reason:** the user asked for every change to be recorded so the same mistakes are not repeated.
+
+**Affected:** all six Markdown files, in `docs/` and `E:\Life\ws\documents\`. No code changed.
 
 ### 2026-10-12 — Files synced; product document rewritten
 
@@ -1204,8 +1283,8 @@ Affected:  components and files
 
 **HIGH** for requirements, business logic, architecture and decisions — this file is the v1
 specification.
-**LOW** for implementation — phase 0 step 1 and register/login/logout are done; the schema and
-the rest of the API are not built.
+**MEDIUM** for implementation — foundations, auth (register/login/logout/me) and deployment are
+done; the schema and the rest of the API are not built.
 
 ### Known missing information
 
@@ -1218,5 +1297,5 @@ does not exist · test strategy beyond phase 0's auth flow.
 
 ### Areas requiring confirmation
 
-The auth seam (Q2) · hosting (Q1) · whether the original
-brief's launch strategy and success metrics still apply (Q21).
+Hosting regions (Q1) · whether the original brief's launch strategy and success metrics
+still apply (Q21).

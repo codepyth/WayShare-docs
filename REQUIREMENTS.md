@@ -15,14 +15,14 @@ shipping at forty per cent.
 ```
 [ ] Limited company registered (£100 online, Companies House) + business bank account
 [ ] ICO data protection fee paid
-[ ] Hosting + Postgres in a UK or EEA region, chosen deliberately
-[ ] Repo, CI, dev/staging/prod, error tracking
+[~] Hosting + Postgres in a UK or EEA region — Render + Neon live; regions to confirm
+[~] Repo ✓, CI ✓ — staging/prod split and error tracking still to do
 [ ] COMPLETE database schema for the whole product — later-phase columns nullable
 [ ] Real auth: hashed passwords, session cookies, password reset
 [ ] Design system in code: token block + the 12 components
-[ ] OpenAPI schema generated from the Python models and committed
+[x] OpenAPI schema generated from the Python models and committed (CI checks it)
 [ ] TypeScript types generated from it for the frontend
-[ ] Auth seam between the two services decided (proxy vs direct + CORS)
+[x] Auth seam between the two services decided — Next.js proxy (2026-10-16)
 [ ] docker compose bringing up Postgres + API + web together
 [ ] AuditLog writing on every state transition
 [ ] Seed script producing identical demo data for backend and frontend

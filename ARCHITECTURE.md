@@ -54,7 +54,11 @@ FastAPI is the nicer API-writing experience and generates a cleaner schema. It w
 alternative, but it means budgeting real time to build the admin console yourself — and not
 discovering that in phase 2.
 
-### Auth across two origins — NOT CONFIRMED (`PROJECT_CONTEXT.md` §20 Q2)
+### Auth across two origins — DECIDED 2026-10-16: Option A
+
+The frontend uses the Next.js proxy. Cookies are first-party (`SameSite=Lax`), CORS is unused,
+and every frontend origin is in `CSRF_TRUSTED_ORIGINS` because the proxy forwards the browser's
+`Origin` header. Option B is kept below for reference.
 
 **Option A — Next.js as a thin proxy** *(the spec's recommendation for phases 1–5)*. The browser
 only ever talks to the Next.js origin; its route handlers forward server-side to Python. No
@@ -80,7 +84,7 @@ moving parts in the request path, more configuration to get exactly right — in
 ## 3. Repository shape (decided 2026-10-07)
 
 - **This repo — backend, public.** Python models, migrations, API, auth, jobs, admin, and the
-  committed `openapi.json`. Pushed manually by Waseem. `docs/` is gitignored and never pushed.
+  committed `openapi.json`. Pushed manually by Waseem. No project docs in it — they live in `E:\Life\ws\documents\` (private repo `WayShare-docs`).
 - **Frontend repo — separate, its own developer.** Generates its TypeScript types from this
   repo's `openapi.json`. Out of scope here.
 
@@ -156,32 +160,35 @@ erDiagram
 
 ## 6. What exists today
 
-As of 2026-10-12:
+As of 2026-10-19:
 
-- Django 6.1.1 on Python 3.14.7. **SQLite fallback** until `DATABASE_URL` points at Postgres
+- Django 6.1.1 on Python 3.14. **Live on Render** (Gunicorn + WhiteNoise) with **Neon** PostgreSQL;
+  SQLite locally
 - Settings from `.env` via `django-environ`; secret key required, `DEBUG` false unless set
 - DRF + `drf-spectacular` wired: session auth, `IsAuthenticated` by default, committed
-  `openapi.json`; `/api/schema/` and `/api/docs/` in DEBUG only
+  `openapi.json`; `/api/schema/` and `/api/docs/` when `API_DOCS_ENABLED`
 - Argon2 password hashing
 - One app, `apps.accounts`, with a **scaffolding** `User` model — UUID PK, email login,
   capability flags, verification timestamps, soft delete. The schema pass finalises it
-- Auth API: `POST /api/accounts/register/`, `login/`, `logout/` — session cookie + CSRF
+- Auth API: `POST /api/accounts/register/`, `login/`, `logout/`, `GET me/` — session cookie
+  (14 days, sliding, `Lax`) + CSRF
 - `LANGUAGE_CODE='en-gb'`, `TIME_ZONE='Europe/London'`, `USE_TZ=True`
-- Public GitHub repo. No CI, Docker, environments, tests or frontend yet; no `SECURE_*` settings
+- Public GitHub repo; GitHub Actions CI; HTTPS and secure cookies when `DEBUG` is off. No Docker,
+  staging/production split or tests yet
 
 Detail and issues: `PROJECT_CONTEXT.md` §11 and §17. Security posture: §8.5.
 
 ---
 
-## 7. Deployment (target — nothing built)
+## 7. Deployment (target — live today: Render + Neon, see `PROJECT_CONTEXT.md` §15)
 
 | Component | Requirement |
 |---|---|
-| Hosting | UK or EEA region, chosen deliberately. Spec names Vercel with an EU region or AWS `eu-west-2` as examples. **NOT CHOSEN** |
-| Database | PostgreSQL in the same region. **NOT CHOSEN** |
-| Environments | dev / staging / prod. **NONE EXIST** |
+| Hosting | UK or EEA region. **Render** (free) today — region to confirm |
+| Database | PostgreSQL in a UK/EEA region. **Neon** (free) today — region to confirm |
+| Environments | dev / staging / prod. **Local + one Render service today** |
 | Local dev | `docker compose` bringing up Postgres + API + web, so "works on my machine" stops being a conversation |
-| CI | Regenerates TypeScript types; a stale client fails the build. Preview deployment per PR |
+| CI | **GitHub Actions** — Django check, missing migrations, `openapi.json` up to date. Frontend type generation lives in its own repo |
 | Error tracking | Configured in phase 0, without logging PII or secrets. **NOT CHOSEN** |
 | Secrets | Environment variables from day one, separate keys per environment, never in the repo |
 | Transport | HTTPS everywhere, HSTS, secure cookies — see `PROJECT_CONTEXT.md` §8.5 |
