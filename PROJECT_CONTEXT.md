@@ -331,7 +331,7 @@ Migrations applied 2026-09-22 01:27: `contenttypes` 0001–0002, `auth` 0001–0
 | `deleted_at` | DateTime, null | 2 | Soft delete |
 | `is_active`, `is_staff` | Boolean | — | Django convention, not in the spec table |
 | `stripe_account_id` | text | 3 | **MISSING** |
-| `created_at`, `updated_at` | timestamptz | 0 | **MISSING** |
+| `created_at`, `updated_at` | timestamptz | 0 | **IN CODE** via `BaseModel` (2026-10-20); migration pending |
 
 `UserManager.create_user(email, name, password=None, **extra)` raises `ValueError` on a missing
 email, normalises and lowercases it, calls `set_password`. `create_superuser` defaults
@@ -419,7 +419,8 @@ unique `Trip.reference` and `Booking.reference`; indexes on whatever route + dat
 | `POST` | `/api/accounts/register/` | `RegisterAPI` → `RegisterSerializer`. Body: `name`, `email`, `password`, `is_adult_confirmed`. Returns `201` with `id`, `name`, `email`. Email lowercased + duplicate check, Django password validators, 18+ must be `true` | none (`AllowAny`) | **WORKING** 2026-10-09 |
 | `POST` | `/api/accounts/login/` | `LoginAPI` → `UserLoginSerializer` (`authenticate()`; rejects suspended/deleted; one generic error) → `login()`. Returns `200` `{user, csrf_token}`; sets `sessionid` (HttpOnly) + `csrftoken` cookies | none (`AllowAny`) | **WORKING** 2026-10-09 |
 | `POST` | `/api/accounts/logout/` | `LogoutAPI(APIView)` → `logout()`. Returns `200` `{message}`. Needs `X-CSRFToken` header | session | **WORKING** 2026-10-09 |
-| `GET` | `/api/accounts/me/` | `MeAPI(RetrieveAPIView)` → `UserSerializer` of `request.user`. Logged out → `403` `{detail}` (DRF session auth answers 403, not 401) | session | **WORKING** 2026-10-16 |
+| `GET` | `/api/accounts/me/` | `MeAPI(RetrieveAPIView)` → `UserSerializer` of `request.user`. Logged out → `403` `{detail}` (DRF session auth answers 403, not 401) | session | **LIVE** — merged to `main` 2026-10-20, verified on Render (logged out → 403) |
+| `POST` | `/api/accounts/change-password/` | `ChangePasswordView(GenericAPIView)` → `ChangePasswordSerializer` (`old_password` checked with `check_password`; `new_password` through Django's validators with `user=`; must differ from the old one) → `set_password` + `update_session_auth_hash` → `200 {message}` (`MessageSerializer`). Needs `X-CSRFToken`. Other devices' sessions end; this one stays | session + CSRF | **ON `wdev`** (2026-10-20), not yet merged; verified locally |
 | `GET` | `/api/schema/`, `/api/docs/` | Live OpenAPI schema and Swagger UI | none | when `API_DOCS_ENABLED` (on, on Render) |
 
 Every API route lives under **`/api/`** (decided 2026-10-04). DRF denies by default
@@ -489,9 +490,9 @@ scheme alongside sessions is **NOT ADDRESSED** by any document. Not a phase 0–
 | `UserManager` | **COMPLETE** |
 | Password hashing | **Argon2** (`argon2-cffi`). PBKDF2 kept second only so existing hashes verify; rehashed on login |
 | Register / login / logout | **COMPLETE** 2026-10-09 — §7.1 |
-| Current user (`me/`) | **COMPLETE** 2026-10-16 |
-| Change password, password reset | **NOT STARTED** — next |
-| Session cookie configuration | **COMPLETE** 2026-10-16 — 14 days, sliding, Secure, Lax |
+| Current user (`me/`) | **LIVE** 2026-10-20 |
+| Change password, password reset | Change password **DONE on `wdev`** (2026-10-20); forgot/reset password next |
+| Session cookie configuration | **LIVE** 2026-10-20 — 14 days, sliding, Secure, Lax (Lax + Secure verified on the live `csrftoken` cookie) |
 | 18+ enforcement | **Enforced at registration** — `is_adult_confirmed` must be `true` |
 | Permissions / RBAC | `PermissionsMixin` available; no project-specific permissions defined |
 
@@ -899,7 +900,7 @@ by accident, **not** as a work queue.
 | Observation | Why it does not need fixing now |
 |---|---|
 | `GET /apps/user_list/` returned every user with no authentication | **Deleted 2026-10-04** |
-| `User` lacks `stripe_account_id`, `created_at`, `updated_at` | The phase 0 schema pass rewrites `User` anyway |
+| `User` lacks `stripe_account_id` (`created_at`/`updated_at` now come from `BaseModel`) | The phase 0 schema pass rewrites `User` anyway |
 | `is_adult_confirmed` exists but nothing sets or checks it | **Done 2026-10-09** — registration requires it to be `true` |
 | `phone` is a plain `CharField(20)` with no E.164 validation | Add the validator with the real model; matters for phase 2 uniqueness-per-number |
 | URL prefix was `apps/` | **Decided: `/api/`** — the `apps/` include was removed 2026-10-04 |
@@ -925,6 +926,7 @@ an endpoint or touching settings.**
 | Logout as `GET`; logout returning `204` with a body; a trailing comma making the response a tuple | Review, 2026-10-09 | State changes are `POST`. `204` has no body — use `200` for a message. Read what `Response(...)` actually serialises |
 | Positional arguments to `create_user(email, name, password)` in the wrong order | Review — would have created users with name and email swapped, silently | Call managers with **keyword** arguments |
 | `docs/` pushed to the public repo | Business spec public for 3 days (2026-10-04 → 07); repo deleted and recreated | Project docs live **outside** the backend repo, in `E:\Life\ws\documents\` (private `WayShare-docs`); `/docs/` stays gitignored as a safety net |
+| Frontend fixes committed to `wdev` but never merged to `main`, so Render never deployed them — while the docs said "working" | Found 2026-10-20 by checking the live server (`/me/` 404, old schema, `SameSite=None`) | **Done = live.** After merging to `main`, check the live URL (new endpoint answers, `/api/schema/` shows the change) before calling anything finished or telling the frontend |
 | Docs not updated after the deployment and frontend fixes; `E:\Life\ws\documents\` not synced | Found 2026-10-19 | After every change, update `E:\Life\ws\documents\` (§23 rule 17). Two copies drift — keep one (done 2026-10-19) |
 
 ---
@@ -1054,7 +1056,8 @@ the separate frontend repo.
 **Blockers:** none technical.
 
 **In progress (2026-10-09):** auth API, built by Waseem in the style of their old project
-(generic CBVs, per-use serializers, per-app `urls.py`). **Register, login, logout, me done.** Next: change password. Docker/Postgres deferred by Waseem.
+(generic CBVs, per-use serializers, per-app `urls.py`). **Register, login, logout, me — all live; the frontend developer's five items verified on the
+live server 2026-10-20.** Change password done on `wdev` (2026-10-20). Next: forgot/reset password. Docker/Postgres deferred by Waseem.
 
 ---
 
@@ -1136,6 +1139,20 @@ the separate frontend repo.
 ---
 
 ## CONTEXT UPDATE LOG
+
+### 2026-10-20 — Shared base model, no `core` app
+
+**Change:** the shared columns (`id` UUID, `created_at`, `updated_at`, `deleted_at`) live in one
+abstract `BaseModel` in `apps/base_models.py`. Every model inherits it; `User` does now
+(`User(BaseModel, AbstractBaseUser, PermissionsMixin)`). No separate `core` app — an abstract
+model creates no table, so it needs no app. Concrete shared models (`AuditLog`) go in the app
+that owns them.
+
+**Also decided:** Render/Neon region check deferred — all current data is test data (Waseem).
+Migrations may be regenerated freely until real users exist.
+
+**Affected:** `apps/base_models.py` (new), `apps/accounts/models.py`. Migration `0002` to be
+generated by Waseem (`makemigrations` asks a one-off default for `created_at`: `timezone.now`).
 
 ### 2026-10-19 — One home for the docs
 

@@ -24,6 +24,8 @@ file wins.**
 > **These files are the WayShare v1 specification** — final and complete. A copy lives in
 > `E:\Life\ws\documents\` with the phase-1 prototype and the product document
 > (`WayShare_MVP final phase1.docx`, rewritten to match v1). Where anything differs, these files win.
+> `WayShare_Backend_Learning_Notes.docx` is Waseem's study copy of the build conversation
+> (4–20 Oct 2026): a topic guide with interview answers, then the full chat. Not part of the spec.
 
 ---
 

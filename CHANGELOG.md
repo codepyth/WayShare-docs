@@ -8,12 +8,44 @@ Newest first.
 
 ---
 
+## 2026-10-20 — Change password
+
+**Added** — `POST /api/accounts/change-password/` (logged in + `X-CSRFToken`): checks the current
+password, runs Django's password validators on the new one, rejects reusing the old one, then
+`set_password` + `update_session_auth_hash`, so this session stays logged in and every other device
+is logged out. Returns `200 {"message": ...}`; new reusable `MessageSerializer` for message-only
+responses. Migration `0002` (`created_at`/`updated_at`) generated. `EMAIL_BACKEND` set to the
+console backend for development. On `wdev`, not yet live.
+
+## 2026-10-20 — `BaseModel`
+
+**Added** — `apps/base_models.py`: abstract `BaseModel` (UUID `id`, `created_at`, `updated_at`,
+`deleted_at`). `User` inherits it, gaining `created_at`/`updated_at`. Migration pending.
+
 ## 2026-10-12 — Documentation synced
 
 **Changed** — `WayShare_MVP final phase1.docx` rewritten to match v1 (it was the May 2026 brief: parcels
 first, escrow, JWT, week numbers). The documents folder moved to `E:\Life\ws\documents\` and
 holds a copy of the six specification files. Stale statements in the Markdown files fixed: auth
 endpoints, 18+ enforcement, GitHub repo, password hashing, folder paths. No code changed.
+
+---
+
+## 2026-10-20 — Frontend fixes live
+
+`wdev` merged to `main`; Render deployed it. Verified on the live server: `/me/` → 403 when
+logged out; schema shows register → 201 and login → `LoginResponse {user, csrf_token}`;
+`csrftoken` cookie `Secure; SameSite=Lax`; `localhost:3000` trusted for CSRF, unknown origins
+403; DRF error shape unchanged.
+
+---
+
+## 2026-10-20 — Status correction: frontend fixes not yet live
+
+The 2026-10-16 fixes (`me/`, sessions, `SameSite=Lax`, OpenAPI) are committed on `wdev`
+(`fa5f23b`) but were never merged to `main`, so Render still runs the old code. Docs corrected;
+lesson added to `PROJECT_CONTEXT.md` §17.3. `CSRF_TRUSTED_ORIGINS` **is** set on Render
+(`localhost:3000` verified live).
 
 ---
 
