@@ -18,7 +18,7 @@ shipping at forty per cent.
 [~] Hosting + Postgres in a UK or EEA region — Render + Neon live; regions to confirm
 [~] Repo ✓, CI ✓ — staging/prod split and error tracking still to do
 [ ] COMPLETE database schema for the whole product — later-phase columns nullable
-[ ] Real auth: hashed passwords, session cookies, password reset
+[x] Real auth: hashed passwords, session cookies, password reset (reset built 2026-10-21; real email provider pending, Q5)
 [ ] Design system in code: token block + the 12 components
 [x] OpenAPI schema generated from the Python models and committed (CI checks it)
 [ ] TypeScript types generated from it for the frontend

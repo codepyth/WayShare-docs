@@ -8,6 +8,33 @@ Newest first.
 
 ---
 
+## 2026-10-25 — ERD final, references decided, tracker
+
+**Decided** — random references `WS-7KQ4MX` / `BK-3HV9TP`; ERD final for now.
+**Added** — `WayShare_Tracker.xlsx` (Tracker + Decisions sheets) and `WayShare_Progress.pdf`
+(one page). ERD redrawn Lucidchart-style as PDF/PNG.
+
+## 2026-10-23 — ERD
+
+**Added** — `documents\database\`: the complete v1 schema as DBML (opens in dbdiagram.io) and as
+images (full, 18 tables; core, the 9 tables for phase 0–1). For review before step B.
+
+## 2026-10-21 — Gmail SMTP
+
+**Added** — Gmail SMTP for email when `EMAIL_USER` / `EMAIL_PASSWORD` are set (console otherwise),
+`EMAIL_TIMEOUT`, From = the Gmail address. Reset emails that fail to send are logged and the
+endpoint still answers 200. Works locally; Render's free tier blocks SMTP, so nothing sends from
+Render yet.
+
+## 2026-10-21 — Password reset
+
+**Added** — `POST /api/accounts/password-reset/` (always 200, same message; emails a 1-hour link to
+`{FRONTEND_URL}/reset-password?uid=…&token=…` only for an active account) and
+`POST /api/accounts/password-reset/confirm/` (`uid`, `token`, `new_password`; 400 `{token}` for a
+bad, expired or used link). Throttled per email / per uid (5 and 10 an hour). New settings
+`PASSWORD_RESET_TIMEOUT`, `FRONTEND_URL`, `DEFAULT_FROM_EMAIL`. Logout schema fixed
+(`request=None`); `openapi.json` has 0 errors. Change password is live. Reset is local, not merged.
+
 ## 2026-10-20 — Change password
 
 **Added** — `POST /api/accounts/change-password/` (logged in + `X-CSRFToken`): checks the current

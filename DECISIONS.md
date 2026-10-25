@@ -46,7 +46,7 @@ recommendation, not yet accepted).
 | D16 | **`AuditLog` from phase 0**, on every state transition | CONFIRMED — **NOT IMPLEMENTED** | You cannot backfill history. "The first serious dispute is the moment you discover whether you have this" |
 | D17 | **Integer pence everywhere** | CONFIRMED | Floats lose pennies, and pennies become phase 3 reconciliation failures — discovered when it is already in every row you have |
 | D18 | **`timestamptz` UTC**, entered as London local, rendered `Europe/London` | PARTIAL ✓ | A trip posted for 09:00 must still read 09:00 across the March and October clock changes |
-| D19 | **uuid PKs + a human reference** for anything a user sees | PARTIAL | Sequential public ids leak volume and invite enumeration; uuids are unusable over the phone |
+| D19 | **uuid PKs + a human reference** for anything a user sees | PARTIAL | Sequential public ids leak volume and invite enumeration; uuids are unusable over the phone. **Format decided 2026-10-25: random** — `WS-7KQ4MX` (trips), `BK-3HV9TP` (bookings), 6 chars without `0/O/1/I` |
 | D20 | **Soft delete** via `deleted_at`; hard deletion is a scheduled job | FIELD IMPLEMENTED | You need history for disputes and rights requests, and you cannot recover what a cascade removed |
 | D21 | **Never store `seats_left`** — derive it | CONFIRMED | Two sources of truth for one number |
 

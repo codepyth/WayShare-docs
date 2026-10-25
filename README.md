@@ -26,6 +26,8 @@ file wins.**
 > (`WayShare_MVP final phase1.docx`, rewritten to match v1). Where anything differs, these files win.
 > `WayShare_Backend_Learning_Notes.docx` is Waseem's study copy of the build conversation
 > (4–20 Oct 2026): a topic guide with interview answers, then the full chat. Not part of the spec.
+> `WayShare_Tracker.xlsx` — Waseem's own progress tracker (mark steps done there).
+> `database\` holds the ERD (`WayShare_ERD.dbml` + PNG/SVG images) — see PROJECT_CONTEXT §6.3a.
 
 ---
 

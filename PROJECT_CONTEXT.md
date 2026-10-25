@@ -377,6 +377,33 @@ sides confirm independently**); `cash_amount_confirmed_pence` (phase 1 record, r
 | `Dispute` | 4 | `booking_id`, `raised_by`, category, detail, evidence, outcome, `resolved_at` |
 | `Message` | 5 | `booking_id`, `sender_id`, body, `sent_at`, `read_at` |
 
+### 6.3a ERD — the complete schema (FINAL for now, approved 2026-10-25)
+
+`E:\Life\ws\documents\database\`: `WayShare_ERD.dbml` (source — paste into dbdiagram.io),
+`WayShare_ERD.drawio` (two pages, grouped grid layout; opens in draw.io, imports into Lucidchart
+via File → Import), `WayShare_ERD_compressed.xml` (same diagram in draw.io's compressed format —
+Lucid rejected the plain file on 2026-10-25 because it only accepts files exported by draw.io;
+the sure route is open in app.diagrams.net → File → Export as → VSDX, then import that),
+`WayShare_ERD_lucidchart.csv` (Lucid's ERD import — only via Shapes → Entity Relationship → Import),
+`WayShare_ERD_full.pdf/.png` (all 18 tables) and `WayShare_ERD_core.pdf/.png` (the 9 tables phase
+0–1 builds) — Lucidchart-style: PK/FK key column, crow's-foot ends, shared connectors with junction
+dots (redrawn 2026-10-25; the .drawio keeps the earlier layout). Progress one-pager:
+`documents\WayShare_Progress.pdf`. **The DBML is the source of truth for step B; regenerate the images from it if it
+changes.** Choices the ERD makes beyond §6.3 (all from the step B review, 2026-10-20):
+
+- Added tables: `cities`, `pickup_points`, `route_distances` (city pair → miles, unique pair),
+  `blocks` (unique blocker/blocked pair), `email_logs` (every email, against its booking).
+- `trips` adds `mileage_rate_pence` + `cap_formula_version` (D22); `bookings` adds
+  `request_message`; accepting adds `booking.seats` to `seats_taken` (fixes §9.3).
+- `payments.booking_id` is unique (1:1) **instead of** `bookings.payment_id` — one direction only,
+  no circular foreign key.
+- `parcel_details.delivery_pin_hash` — the receiver PIN is stored hashed, like a password.
+- References are **random** (`WS-7KQ4MX` trips, `BK-3HV9TP` bookings): prefix + 6 characters
+  from an alphabet without `0/O/1/I`, unique constraint, retry on a clash. **DECIDED 2026-10-25**
+  (Waseem; D19: sequential leaks volume and is guessable).
+- Every table inherits `BaseModel` (`created_at`, `updated_at`, `deleted_at`) except
+  `audit_logs`, which is append-only.
+
 ### 6.4 Status enums (define once in phase 0)
 
 > "Most marketplace bugs are a status reachable in a way nobody drew."
@@ -420,7 +447,9 @@ unique `Trip.reference` and `Booking.reference`; indexes on whatever route + dat
 | `POST` | `/api/accounts/login/` | `LoginAPI` → `UserLoginSerializer` (`authenticate()`; rejects suspended/deleted; one generic error) → `login()`. Returns `200` `{user, csrf_token}`; sets `sessionid` (HttpOnly) + `csrftoken` cookies | none (`AllowAny`) | **WORKING** 2026-10-09 |
 | `POST` | `/api/accounts/logout/` | `LogoutAPI(APIView)` → `logout()`. Returns `200` `{message}`. Needs `X-CSRFToken` header | session | **WORKING** 2026-10-09 |
 | `GET` | `/api/accounts/me/` | `MeAPI(RetrieveAPIView)` → `UserSerializer` of `request.user`. Logged out → `403` `{detail}` (DRF session auth answers 403, not 401) | session | **LIVE** — merged to `main` 2026-10-20, verified on Render (logged out → 403) |
-| `POST` | `/api/accounts/change-password/` | `ChangePasswordView(GenericAPIView)` → `ChangePasswordSerializer` (`old_password` checked with `check_password`; `new_password` through Django's validators with `user=`; must differ from the old one) → `set_password` + `update_session_auth_hash` → `200 {message}` (`MessageSerializer`). Needs `X-CSRFToken`. Other devices' sessions end; this one stays | session + CSRF | **ON `wdev`** (2026-10-20), not yet merged; verified locally |
+| `POST` | `/api/accounts/change-password/` | `ChangePasswordView(GenericAPIView)` → `ChangePasswordSerializer` (`old_password` checked with `check_password`; `new_password` through Django's validators with `user=`; must differ from the old one) → `set_password` + `update_session_auth_hash` → `200 {message}` (`MessageSerializer`). Needs `X-CSRFToken`. Other devices' sessions end; this one stays | session + CSRF | **LIVE** — merged 2026-10-20, verified on Render (logged out → 403) |
+| `POST` | `/api/accounts/password-reset/` | `PasswordResetView` → `PasswordResetSerializer.save()`: emails `{FRONTEND_URL}/reset-password?uid=…&token=…` (Django `default_token_generator`, 1 h via `PASSWORD_RESET_TIMEOUT`) only to an active, not suspended, not deleted account. **Always `200` with the same message.** Throttled 5/hour **per email** (`PasswordResetThrottle`) | none | **LOCAL** (2026-10-21), verified; console email backend |
+| `POST` | `/api/accounts/password-reset/confirm/` | `PasswordResetConfirmView` → `PasswordResetConfirmSerializer`: decodes `uid`, `check_token`, Django validators with `user=`; bad/expired/used link → `400 {token}`, weak password → `400 {new_password}`; `200 {message}`. Link works once (token tied to the password hash); other sessions end. Throttled 10/hour per `uid` | none | **LOCAL** (2026-10-21), verified |
 | `GET` | `/api/schema/`, `/api/docs/` | Live OpenAPI schema and Swagger UI | none | when `API_DOCS_ENABLED` (on, on Render) |
 
 Every API route lives under **`/api/`** (decided 2026-10-04). DRF denies by default
@@ -491,7 +520,7 @@ scheme alongside sessions is **NOT ADDRESSED** by any document. Not a phase 0–
 | Password hashing | **Argon2** (`argon2-cffi`). PBKDF2 kept second only so existing hashes verify; rehashed on login |
 | Register / login / logout | **COMPLETE** 2026-10-09 — §7.1 |
 | Current user (`me/`) | **LIVE** 2026-10-20 |
-| Change password, password reset | Change password **DONE on `wdev`** (2026-10-20); forgot/reset password next |
+| Change password, password reset | Change password **LIVE**; password reset **built and verified locally** (2026-10-21), console email until a provider is chosen (Q5) |
 | Session cookie configuration | **LIVE** 2026-10-20 — 14 days, sliding, Secure, Lax (Lax + Secure verified on the live `csrftoken` cookie) |
 | 18+ enforcement | **Enforced at registration** — `is_adult_confirmed` must be `true` |
 | Permissions / RBAC | `PermissionsMixin` available; no project-specific permissions defined |
@@ -928,6 +957,7 @@ an endpoint or touching settings.**
 | `docs/` pushed to the public repo | Business spec public for 3 days (2026-10-04 → 07); repo deleted and recreated | Project docs live **outside** the backend repo, in `E:\Life\ws\documents\` (private `WayShare-docs`); `/docs/` stays gitignored as a safety net |
 | Frontend fixes committed to `wdev` but never merged to `main`, so Render never deployed them — while the docs said "working" | Found 2026-10-20 by checking the live server (`/me/` 404, old schema, `SameSite=None`) | **Done = live.** After merging to `main`, check the live URL (new endpoint answers, `/api/schema/` shows the change) before calling anything finished or telling the frontend |
 | Docs not updated after the deployment and frontend fixes; `E:\Life\ws\documents\` not synced | Found 2026-10-19 | After every change, update `E:\Life\ws\documents\` (§23 rule 17). Two copies drift — keep one (done 2026-10-19) |
+| Email settings: `env.get(...)` (no such method in django-environ), `EMAIL_PASS` read while `.env` had `EMAIL_PASSWORD`, `.env` lines written `KEY = value`, backend left on console | Django crashed on start; once fixed, environ rejected the spaced lines and printed the values as warnings | `env("NAME", default="")`; same names in `.env` and settings; `.env` lines are `KEY=value` with no spaces; check `EMAIL_BACKEND` |
 
 ---
 
@@ -1057,7 +1087,7 @@ the separate frontend repo.
 
 **In progress (2026-10-09):** auth API, built by Waseem in the style of their old project
 (generic CBVs, per-use serializers, per-app `urls.py`). **Register, login, logout, me — all live; the frontend developer's five items verified on the
-live server 2026-10-20.** Change password done on `wdev` (2026-10-20). Next: forgot/reset password. Docker/Postgres deferred by Waseem.
+live server 2026-10-20.** Change password live; password reset built locally (2026-10-21). Next: merge + verify, then step B (schema). Docker/Postgres deferred by Waseem.
 
 ---
 
@@ -1139,6 +1169,60 @@ live server 2026-10-20.** Change password done on `wdev` (2026-10-20). Next: for
 ---
 
 ## CONTEXT UPDATE LOG
+
+### 2026-10-25 — ERD final; random references; progress tracker
+
+**Change:** the ERD is approved as final for now (changes from here go through migrations).
+References are random 6-character codes (`WS-7KQ4MX`, `BK-3HV9TP`). Progress is tracked by
+Waseem himself in `documents\WayShare_Tracker.xlsx` (status dropdowns, automatic per-phase %);
+`WayShare_Progress.pdf` is a one-page snapshot.
+
+**Clarified:** seed data (step C) comes after step B on purpose — B creates the `cities`,
+`pickup_points`, `route_distances` tables; C fills them.
+
+**Next:** step B — B2 status lists, then B3 reference generator, B4 places tables.
+
+### 2026-10-23 — ERD for step B
+
+**Change:** a complete ERD of the v1 schema (§6.3a), in DBML plus rendered images.
+**Reason:** Waseem asked for a company-style ERD to approve before building the models.
+**Affected:** new folder `documents\database\`; no code changed.
+
+### 2026-10-21 — Gmail SMTP for development email
+
+**Change:** emails go through Gmail SMTP (`smtp.gmail.com:587`, TLS) when `EMAIL_USER` /
+`EMAIL_PASSWORD` (a Google App Password) are in `.env`; otherwise the console backend. `From` is
+the Gmail address (Gmail rewrites it anyway). `EMAIL_TIMEOUT = 10`. A failed send is logged
+(user id only) and the reset endpoint still answers 200, so a mail outage can't reveal accounts.
+
+**Limit:** Render's **free** tier blocks outbound SMTP (ports 25/465/587, since Sept 2025). On
+Render, Gmail SMTP will not send; the endpoint still returns 200 and logs the failure. To send
+from Render: a paid instance, or an HTTP-API email provider. Gmail is also not a production
+sender (daily cap, personal address, no UK/EEA data terms). **Q5 (email provider) stays open.**
+
+**Affected:** `settings.py`, `apps/accounts/serializers.py`, `.env.example`
+(`EMAIL_USER`, `EMAIL_PASSWORD` replace the unused `EMAIL_PROVIDER_API_KEY` / `EMAIL_FROM_ADDRESS`).
+
+### 2026-10-21 — Password reset; throttle by email, not IP
+
+**Change:** password reset built to the frontend's plan (`password-reset/`, `password-reset/confirm/`,
+1-hour links to `FRONTEND_URL`). The first DRF throttles: keyed on the request's `email` / `uid`.
+
+**Previous:** the frontend plan asked for 5/hour **per IP**.
+
+**Reason:** every request reaches Django through the Next.js proxy, so all users share one IP — a
+per-IP limit would cap the whole site at 5 resets an hour. Per-email still stops anyone flooding
+one inbox. Throttle counts live in Django's default local-memory cache: per process and reset on
+deploy — acceptable now; a shared cache (Redis/DB) comes with the background-job runner.
+
+**Known gaps (accepted for now):** sending the email takes longer than not sending it, a timing
+signal; it goes away when emails move to background jobs (step K). Rate limiting elsewhere is
+still phase 2 (Q24).
+
+**Affected:** `apps/accounts/serializers.py`, `views.py`, `urls.py`, new `throttles.py`;
+`settings.py` (`PASSWORD_RESET_TIMEOUT`, `FRONTEND_URL`, `DEFAULT_FROM_EMAIL`,
+`DEFAULT_THROTTLE_RATES`); `.env.example` (`FRONTEND_URL`); logout `@extend_schema(request=None, ...)`
+— schema now generates with 0 errors.
 
 ### 2026-10-20 — Shared base model, no `core` app
 
