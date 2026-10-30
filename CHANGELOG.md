@@ -8,6 +8,11 @@ Newest first.
 
 ---
 
+## 2026-10-25 — core and rides apps
+
+**Added** — `apps.core` (shared models; `BaseModel` moved here) and `apps.rides` (registered,
+`apps.py` fixed). `apps/base_models.py` removed. No migration needed.
+
 ## 2026-10-25 — ERD final, references decided, tracker
 
 **Decided** — random references `WS-7KQ4MX` / `BK-3HV9TP`; ERD final for now.

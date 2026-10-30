@@ -1170,6 +1170,24 @@ live server 2026-10-20.** Change password live; password reset built locally (20
 
 ## CONTEXT UPDATE LOG
 
+### 2026-10-25 — App structure: core, accounts, rides
+
+**Change:** three Django apps, one job each (matching the ERD groups):
+- `apps.core` — shared models: `BaseModel` (moved here from `apps/base_models.py`), later
+  `AuditLog` + `record_transition()` and `EmailLog` (tables used by every app).
+- `apps.accounts` — users and auth (unchanged).
+- `apps.rides` — `City`, `PickupPoint`, `RouteDistance`, `Vehicle`, `Trip`, `Booking`, plus
+  `constants.py` (status lists) and the reference generator.
+Later phases add their own apps (e.g. `payments`, `parcels`). Tables keep the ERD names via
+`Meta.db_table` (e.g. `trips`, not `rides_trip`).
+
+**Previous:** a `core` app was rejected on 2026-10-20 when it would only have held the abstract
+`BaseModel` (no table). It now owns real shared tables, so it earns its place.
+
+**Affected:** `apps/core/` (new), `apps/rides/` (created by Waseem; `apps.py` name fixed to
+`apps.rides`), `INSTALLED_APPS`, `accounts/models.py` import. No migration needed — moving an
+abstract model changes no table.
+
 ### 2026-10-25 — ERD final; random references; progress tracker
 
 **Change:** the ERD is approved as final for now (changes from here go through migrations).
