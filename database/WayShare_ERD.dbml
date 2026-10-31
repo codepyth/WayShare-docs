@@ -1,0 +1,439 @@
+// WayShare v1 — database schema (ERD source).
+// Open https://dbdiagram.io, choose New Diagram, paste this whole file.
+// Every table except audit_logs inherits created_at / updated_at / deleted_at (BaseModel).
+
+Project WayShare {
+  database_type: 'PostgreSQL'
+  Note: '''UK peer-to-peer intercity ride sharing. Money in integer pence, times in UTC (timestamptz), UUID keys plus random human references (WS-/BK-), soft delete, AuditLog on every status change.'''
+}
+
+Enum trip_status {
+  draft
+  published
+  full
+  departed
+  completed
+  cancelled
+}
+
+Enum booking_status {
+  requested
+  accepted
+  declined
+  expired
+  cancelled_by_passenger
+  cancelled_by_driver
+  travelled
+  completed
+  disputed
+}
+
+Enum parcel_status {
+  requested
+  accepted
+  collected
+  in_transit
+  delivered
+  confirmed
+}
+
+Table users [headercolor: #2F5D8A] {
+  id uuid [pk]
+  email varchar [unique, not null, note: 'lowercased; the login']
+  password varchar [not null, note: 'Argon2 hash']
+  name varchar [not null]
+  phone varchar [null, note: 'E.164, e.g. +447700900123']
+  driver_enabled boolean [not null, note: 'default false']
+  is_adult_confirmed boolean [not null, note: '18+, must be true at sign-up']
+  phone_verified_at timestamptz [null, note: 'phase 2; verified phone unique']
+  licence_checked_at timestamptz [null, note: 'phase 2, DVLA']
+  id_verified_at timestamptz [null, note: 'phase 5']
+  stripe_account_id varchar [null, note: 'phase 3']
+  suspended_at timestamptz [null]
+  suspended_reason text [not null]
+  is_active boolean [not null]
+  is_staff boolean [not null]
+  is_superuser boolean [not null]
+  last_login timestamptz [null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  Note: 'Phase 0. One account; driving is a capability (driver_enabled), not a role'
+}
+
+Table cities [headercolor: #2E7D6B] {
+  id uuid [pk]
+  name varchar [unique, not null]
+  slug varchar [unique, not null]
+  is_active boolean [not null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  Note: 'Phase 1. The launch cities (10 in the prototype)'
+}
+
+Table pickup_points [headercolor: #2E7D6B] {
+  id uuid [pk]
+  city_id uuid [not null]
+  name varchar [not null]
+  description text [not null]
+  latitude numeric [null]
+  longitude numeric [null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  Note: 'Phase 1. Named meeting points inside a city'
+}
+
+Table route_distances [headercolor: #2E7D6B] {
+  id uuid [pk]
+  origin_city_id uuid [not null]
+  destination_city_id uuid [not null]
+  miles numeric [not null, note: 'unique (origin, destination)']
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  indexes {
+    (origin_city_id, destination_city_id) [unique]
+  }
+
+  Note: 'Phase 1. City pair -> miles; feeds the cost-share cap'
+}
+
+Table vehicles [headercolor: #3B5BA9] {
+  id uuid [pk]
+  owner_id uuid [not null, note: 'users']
+  make varchar [not null]
+  model varchar [not null]
+  colour varchar [not null]
+  registration varchar [unique, not null, note: 'uppercase, no spaces']
+  boot_size varchar [not null, note: 'small | medium | large']
+  mot_status varchar [null, note: 'phase 2']
+  mot_expiry date [null, note: 'phase 2']
+  tax_status varchar [null, note: 'phase 2']
+  checks_run_at timestamptz [null, note: 'phase 2']
+  gross_plated_weight_kg integer [null, note: 'phase 4']
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  Note: 'Phase 1. A driver\'s car'
+}
+
+Table trips [headercolor: #3B5BA9] {
+  id uuid [pk]
+  reference varchar [unique, not null, note: 'WS-7KQ4MX2P, 8 random chars, shown to users']
+  driver_id uuid [not null, note: 'users']
+  vehicle_id uuid [not null]
+  origin_city_id uuid [not null]
+  origin_point_id uuid [not null, note: 'pickup_points']
+  destination_city_id uuid [not null]
+  destination_point_id uuid [not null, note: 'pickup_points']
+  departs_at timestamptz [not null, note: 'UTC, shown Europe/London']
+  arrives_estimate timestamptz [null]
+  distance_miles numeric [not null]
+  seats_total smallint [not null]
+  seats_taken smallint [not null, note: 'check <= seats_total']
+  fare_pence integer [not null, note: 'check >= 0, <= cap']
+  mileage_rate_pence integer [not null, note: 'rate used for the cap (55)']
+  cap_formula_version varchar [not null]
+  boot_space_offered boolean [not null]
+  parcel_fee_pence integer [null, note: 'phase 4']
+  status trip_status [not null, note: 'TripStatus']
+  cancelled_at timestamptz [null]
+  cancel_reason text [not null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  indexes {
+    (origin_city_id, destination_city_id, departs_at)
+  }
+
+  Note: 'Phase 1. A journey a driver offers'
+}
+
+Table bookings [headercolor: #3B5BA9] {
+  id uuid [pk]
+  reference varchar [unique, not null, note: 'BK-3HV9TP6R']
+  trip_id uuid [not null]
+  user_id uuid [not null, note: 'passenger / sender']
+  kind varchar [not null, note: 'seat | parcel']
+  seats smallint [not null]
+  amount_pence integer [not null]
+  request_message text [not null, note: 'optional note to the driver']
+  status booking_status [not null, note: 'BookingStatus']
+  requested_at timestamptz [not null]
+  accepted_at timestamptz [null]
+  declined_at timestamptz [null]
+  cancelled_at timestamptz [null]
+  cancelled_by_id uuid [null, note: 'users']
+  cancel_reason text [not null]
+  completed_by_passenger_at timestamptz [null]
+  completed_by_driver_at timestamptz [null]
+  cash_amount_confirmed_pence integer [null, note: 'phase 1 only']
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  Note: 'Phase 1. A seat request (or, from phase 4, a parcel)'
+}
+
+Table audit_logs [headercolor: #5B5B6E] {
+  id uuid [pk]
+  actor_id uuid [null, note: 'users; null = system']
+  action varchar [not null, note: 'e.g. booking.accepted']
+  entity varchar [not null, note: 'e.g. booking']
+  entity_id uuid [not null]
+  before jsonb [null]
+  after jsonb [null]
+  ip inet [null]
+  at timestamptz [not null]
+
+  indexes {
+    (entity, entity_id)
+  }
+
+  Note: 'Phase 0. Append-only history of every status change'
+}
+
+Table email_logs [headercolor: #5B5B6E] {
+  id uuid [pk]
+  user_id uuid [not null, note: 'recipient']
+  booking_id uuid [null]
+  template varchar [not null, note: 'e.g. booking_accepted']
+  status varchar [not null, note: 'sent | failed']
+  provider_message_id varchar [null]
+  sent_at timestamptz [null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  Note: 'Phase 1. Every email sent, against its booking'
+}
+
+Table reviews [headercolor: #A0612B] {
+  id uuid [pk]
+  booking_id uuid [not null, note: 'unique with author_id']
+  author_id uuid [not null, note: 'users']
+  subject_id uuid [not null, note: 'users']
+  rating smallint [not null, note: '1-5']
+  comment text [not null]
+  published_at timestamptz [null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  indexes {
+    (booking_id, author_id) [unique]
+  }
+
+  Note: 'Phase 2. One per person per completed booking'
+}
+
+Table reports [headercolor: #A0612B] {
+  id uuid [pk]
+  reporter_id uuid [not null, note: 'users']
+  subject_id uuid [not null, note: 'users']
+  booking_id uuid [null]
+  category varchar [not null]
+  detail text [not null]
+  status varchar [not null]
+  resolved_by_id uuid [null, note: 'users (staff)']
+  resolved_at timestamptz [null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  Note: 'Phase 2. A user reports another user'
+}
+
+Table blocks [headercolor: #A0612B] {
+  id uuid [pk]
+  blocker_id uuid [not null, note: 'users']
+  blocked_id uuid [not null, note: 'users; unique pair']
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  indexes {
+    (blocker_id, blocked_id) [unique]
+  }
+
+  Note: 'Phase 2. A user blocks another user'
+}
+
+Table declarations [headercolor: #A0612B] {
+  id uuid [pk]
+  user_id uuid [not null]
+  kind varchar [not null, note: 'insurance | mot | licence | prohibited_items']
+  text_version varchar [not null]
+  accepted_at timestamptz [not null]
+  ip inet [null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  Note: 'Phase 2. Stores the version agreed to, not a boolean'
+}
+
+Table payments [headercolor: #7A4FA0] {
+  id uuid [pk]
+  booking_id uuid [unique, not null, note: 'one payment per booking']
+  stripe_payment_intent varchar [unique, not null]
+  amount_pence integer [not null]
+  commission_pence integer [not null]
+  status varchar [not null]
+  held_at timestamptz [null]
+  released_at timestamptz [null]
+  refunded_at timestamptz [null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  Note: 'Phase 3. Stripe Connect, 1:1 with a booking'
+}
+
+Table parcel_details [headercolor: #A33F55] {
+  id uuid [pk]
+  booking_id uuid [unique, not null]
+  description text [not null]
+  size varchar [not null]
+  declared_value_pence integer [not null]
+  collection_point text [not null]
+  delivery_point text [not null]
+  prohibited_items_declared_at timestamptz [not null]
+  receiver_name varchar [not null]
+  receiver_phone varchar [not null, note: 'E.164']
+  delivery_pin_hash varchar [not null, note: 'never store the PIN itself']
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  Note: 'Phase 4. 1:1 with a booking where kind = parcel'
+}
+
+Table handoff_photos [headercolor: #A33F55] {
+  id uuid [pk]
+  booking_id uuid [not null]
+  stage varchar [not null, note: 'collection | delivery']
+  storage_key varchar [not null]
+  taken_by_id uuid [not null, note: 'users']
+  taken_at timestamptz [not null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  Note: 'Phase 4. Not deletable while a dispute window is open'
+}
+
+Table disputes [headercolor: #A33F55] {
+  id uuid [pk]
+  booking_id uuid [not null]
+  raised_by_id uuid [not null, note: 'users']
+  category varchar [not null]
+  detail text [not null]
+  evidence jsonb [null]
+  outcome varchar [null]
+  resolved_at timestamptz [null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  Note: 'Phase 4. '
+}
+
+Table messages [headercolor: #4F7A2E] {
+  id uuid [pk]
+  booking_id uuid [not null]
+  sender_id uuid [not null, note: 'users']
+  body text [not null]
+  sent_at timestamptz [not null]
+  read_at timestamptz [null]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  deleted_at timestamptz [null, note: 'soft delete']
+
+  Note: 'Phase 5. In-app messages on a booking'
+}
+
+Ref: pickup_points.city_id > cities.id
+Ref: route_distances.origin_city_id > cities.id
+Ref: route_distances.destination_city_id > cities.id
+Ref: vehicles.owner_id > users.id
+Ref: trips.driver_id > users.id
+Ref: trips.vehicle_id > vehicles.id
+Ref: trips.origin_city_id > cities.id
+Ref: trips.destination_city_id > cities.id
+Ref: trips.origin_point_id > pickup_points.id
+Ref: trips.destination_point_id > pickup_points.id
+Ref: bookings.trip_id > trips.id
+Ref: bookings.user_id > users.id
+Ref: bookings.cancelled_by_id > users.id
+Ref: audit_logs.actor_id > users.id
+Ref: email_logs.user_id > users.id
+Ref: email_logs.booking_id > bookings.id
+Ref: reviews.booking_id > bookings.id
+Ref: reviews.author_id > users.id
+Ref: reviews.subject_id > users.id
+Ref: reports.reporter_id > users.id
+Ref: reports.subject_id > users.id
+Ref: reports.booking_id > bookings.id
+Ref: reports.resolved_by_id > users.id
+Ref: blocks.blocker_id > users.id
+Ref: blocks.blocked_id > users.id
+Ref: declarations.user_id > users.id
+Ref: payments.booking_id - bookings.id
+Ref: parcel_details.booking_id - bookings.id
+Ref: handoff_photos.booking_id > bookings.id
+Ref: handoff_photos.taken_by_id > users.id
+Ref: disputes.booking_id > bookings.id
+Ref: disputes.raised_by_id > users.id
+Ref: messages.booking_id > bookings.id
+Ref: messages.sender_id > users.id
+
+TableGroup accounts {   // Accounts
+  users
+}
+
+TableGroup places {   // Places
+  cities
+  pickup_points
+  route_distances
+}
+
+TableGroup rides {   // Rides
+  vehicles
+  trips
+  bookings
+}
+
+TableGroup core {   // Core / audit
+  audit_logs
+  email_logs
+}
+
+TableGroup trust {   // Trust & safety
+  reviews
+  reports
+  blocks
+  declarations
+}
+
+TableGroup money {   // Payments
+  payments
+}
+
+TableGroup parcels {   // Parcels
+  parcel_details
+  handoff_photos
+  disputes
+}
+
+TableGroup messaging {   // Messaging
+  messages
+}
