@@ -47,8 +47,10 @@ recommendation, not yet accepted).
 | D17 | **Integer pence everywhere** | CONFIRMED | Floats lose pennies, and pennies become phase 3 reconciliation failures — discovered when it is already in every row you have |
 | D18 | **`timestamptz` UTC**, entered as London local, rendered `Europe/London` | PARTIAL ✓ | A trip posted for 09:00 must still read 09:00 across the March and October clock changes |
 | D19 | **uuid PKs + a human reference** for anything a user sees | PARTIAL | Sequential public ids leak volume and invite enumeration; uuids are unusable over the phone. **Format decided 2026-10-25: random** — `WS-7KQ4MX2P` (trips), `BK-3HV9TP6R` (bookings), **8 chars** (6 → 8 on 2026-10-31) without `0/O/1/I`; `max_length=11`, unique |
-| D20 | **Soft delete** via `deleted_at`; hard deletion is a scheduled job | FIELD IMPLEMENTED | You need history for disputes and rights requests, and you cannot recover what a cascade removed |
+| D20 | **Soft delete** via `deleted_at`; hard deletion is a scheduled job | **IMPLEMENTED** 2026-11-03 (behaviour: D42) | You need history for disputes and rights requests, and you cannot recover what a cascade removed |
 | D21 | **Never store `seats_left`** — derive it | CONFIRMED | Two sources of truth for one number |
+| D42 | **Soft delete by default manager**: `objects` = live rows, `all_objects` = all; `soft_delete()`/`restore()`; `.delete()` stays real; unique rules on re-creatable rows are conditional on `deleted_at IS NULL`; trips/bookings never deleted, audit logs append-only | **IMPLEMENTED** 2026-11-03 | One forgotten `.filter(deleted_at__isnull=True)` would leak deleted data; an explicit method keeps hard deletes possible for GDPR erasure |
+| D43 | **Profile on `users`** (`bio`, `avatar`), **ride preferences on `vehicles`** (smoking, pets, music, chattiness); trips-completed **derived** | CONFIRMED 2026-11-03 — bio/avatar **IMPLEMENTED**; preferences in B5 | Bio describes the person (passengers too); preferences are car rules; a stored count drifts from the trips table (same rule as D21). Avatar waits for object storage (Q10) |
 
 ### Rules and process
 

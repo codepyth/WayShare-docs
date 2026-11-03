@@ -405,6 +405,16 @@ changes.** Choices the ERD makes beyond §6.3 (all from the step B review, 2026-
   collisions). D19: sequential leaks volume and is guessable.
 - Every table inherits `BaseModel` (`created_at`, `updated_at`, `deleted_at`) except
   `audit_logs`, which is append-only.
+- **Soft delete behaviour (2026-11-03, D42):** `Model.objects` returns live rows only;
+  `Model.all_objects` returns every row (admin, audits, restores). `obj.soft_delete()` /
+  `obj.restore()` and `queryset.soft_delete()`; `.delete()` stays a real delete (GDPR erasure).
+  Unique rules on places count **live rows only**, so a deleted city can be created again.
+  `users.email` stays unique across all rows; erasure (phase 2) anonymises it. Trips and bookings
+  are never deleted — they end in a status. Soft-deleted users can't log in and their sessions end.
+- **Profile and preferences (2026-11-03, D43):** `users.bio` (max 500) and `users.avatar`
+  (`ImageField`, random file names under `avatars/`) **built 2026-11-03**; live uploads need
+  object storage (Q10). Ride preferences on `vehicles`: `smoking_allowed`, `pets_allowed`,
+  `music_allowed`, `chattiness` (B5). Trips-completed is **counted, not stored**.
 
 ### 6.4 Status enums (define once in phase 0)
 
@@ -949,6 +959,7 @@ an endpoint or touching settings.**
 
 | Mistake | How it showed | Rule from now on |
 |---|---|---|
+| No profile photo in the schema, and `deleted_at` added without the behaviour (no manager, unique rules blocking re-creation) | Waseem's review, 2026-11-02 | Review each table against what a real product of this kind needs, not only the spec; raise trust features (photo, bio) as questions. A column is not a feature until queries, uniqueness and auth respect it |
 | Configured cookies and CORS for direct browser→API calls (`SameSite=None`) without asking how the frontend calls the API | Frontend notes, 2026-10-16: it uses a Next.js proxy | **Confirm the frontend's call path first.** Proxy → `SameSite=Lax`, no CORS, frontend origins in `CSRF_TRUSTED_ORIGINS` |
 | Frontend origin missing from `CSRF_TRUSTED_ORIGINS` | Logout → 403 "Origin checking failed" through the proxy | Every frontend origin (local + production) goes in `CSRF_TRUSTED_ORIGINS` on **every** environment |
 | `openapi.json` documented register as 200 and login as its *input* serializer | Frontend's generated types were wrong | drf-spectacular infers the response from `serializer_class`. When the response differs or the status isn't 200, add `@extend_schema(responses=...)`. **Check documented codes after every endpoint** — the frontend builds its types from them |
@@ -1171,6 +1182,37 @@ live server 2026-10-20.** Change password live; password reset built locally (20
 ---
 
 ## CONTEXT UPDATE LOG
+
+### 2026-11-03 (later) — Profile photo and bio on User; Docker next
+
+**Change:** `User.avatar` (`ImageField`, blank, stored as `avatars/<random>.<ext>`) and
+`User.bio` (max 500) added — migration `accounts.0004_user_profile`. Pillow 13.0.0 added to
+`requirements.txt`; `MEDIA_URL`/`MEDIA_ROOT` set (local disk; `/media/` already gitignored). No
+upload endpoint yet. Tracker: freeze pane removed, rows B4a, B4b, 0.4 Dockerize (Next) added.
+
+**Previous:** avatar was only in the ERD, planned for B6 — the request had been made, so that was
+a miss. Neon dev branch planned for local Postgres.
+
+**Reason:** Waseem asked for the photo field. Waseem chose to Dockerize next; docker compose with
+Postgres replaces the Neon dev branch for local work.
+
+### 2026-11-03 — Soft delete behaviour (B4a); users table renamed; profile fields planned
+
+**Change:** `apps/core/models.py` gained `SoftDeleteQuerySet` and `SoftDeleteManager`;
+`BaseModel` now has `objects` (live rows), `all_objects` (all rows), `soft_delete()`,
+`restore()`, `is_deleted`. `UserManager` is soft-delete aware, so deleted users can't log in and
+their open sessions stop. Register checks email against `all_objects` (a deleted account's email
+would otherwise pass validation and crash with a 500). City name/slug, pickup point per city and
+route uniqueness now apply to live rows only (`rides.0002_soft_delete_unique`). `User` table
+renamed to `users` (`accounts.0003_users_table`) to match the ERD and `Meta.db_table` style.
+Verified: 15 checks in a rolled-back transaction. ERD updated: `users.bio`, `users.avatar`,
+vehicle preference columns, pickup point unique index.
+
+**Previous:** `deleted_at` existed but nothing used it; table `accounts_user`; no profile fields.
+
+**Reason:** Waseem's review (missing profile photo and soft-delete behaviour). Waseem placed bio,
+preferences and trip count under vehicles; preferences stay on vehicles, bio moves to users
+(it describes the person, and passengers have one too), trip count is derived (D21 rule).
 
 ### 2026-10-31 — Places models (B4); references now 8 characters
 

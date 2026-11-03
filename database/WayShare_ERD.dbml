@@ -42,6 +42,8 @@ Table users [headercolor: #2F5D8A] {
   email varchar [unique, not null, note: 'lowercased; the login']
   password varchar [not null, note: 'Argon2 hash']
   name varchar [not null]
+  bio text [not null, note: 'about me, max 500, optional']
+  avatar varchar [not null, note: 'profile photo file path; blank = none. Prod needs object storage (Q10)']
   phone varchar [null, note: 'E.164, e.g. +447700900123']
   driver_enabled boolean [not null, note: 'default false']
   is_adult_confirmed boolean [not null, note: '18+, must be true at sign-up']
@@ -64,8 +66,8 @@ Table users [headercolor: #2F5D8A] {
 
 Table cities [headercolor: #2E7D6B] {
   id uuid [pk]
-  name varchar [unique, not null]
-  slug varchar [unique, not null]
+  name varchar [unique, not null, note: 'unique among live rows']
+  slug varchar [unique, not null, note: 'unique among live rows']
   is_active boolean [not null]
   created_at timestamptz [not null]
   updated_at timestamptz [not null]
@@ -84,6 +86,10 @@ Table pickup_points [headercolor: #2E7D6B] {
   created_at timestamptz [not null]
   updated_at timestamptz [not null]
   deleted_at timestamptz [null, note: 'soft delete']
+
+  indexes {
+    (city_id, name) [unique]
+  }
 
   Note: 'Phase 1. Named meeting points inside a city'
 }
@@ -112,6 +118,10 @@ Table vehicles [headercolor: #3B5BA9] {
   colour varchar [not null]
   registration varchar [unique, not null, note: 'uppercase, no spaces']
   boot_size varchar [not null, note: 'small | medium | large']
+  smoking_allowed boolean [not null, note: 'default false']
+  pets_allowed boolean [not null, note: 'default false']
+  music_allowed boolean [not null, note: 'default true']
+  chattiness varchar [not null, note: 'quiet | depends | chatty']
   mot_status varchar [null, note: 'phase 2']
   mot_expiry date [null, note: 'phase 2']
   tax_status varchar [null, note: 'phase 2']

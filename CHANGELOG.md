@@ -8,6 +8,19 @@ Newest first.
 
 ---
 
+## 2026-11-03 — Profile photo and bio
+
+**Added** — `User.avatar` (image, random file name) and `User.bio`; Pillow 13.0.0; media
+settings. Migration `accounts.0004_user_profile`.
+
+## 2026-11-03 — Soft delete behaviour; users table
+
+**Added** — soft-delete managers and methods on every model (`objects` live, `all_objects` all,
+`soft_delete()`, `restore()`). **Changed** — places uniqueness counts live rows only; table
+`accounts_user` → `users`; register checks emails of deleted accounts too. Migrations
+`accounts.0003_users_table`, `rides.0002_soft_delete_unique`. ERD: `users.bio`, `users.avatar`,
+vehicle ride preferences.
+
 ## 2026-10-31 — References 8 characters; rides migration
 
 **Changed** — reference length 6 → 8 (`WS-7KQ4MX2P`, `BK-3HV9TP6R`); stray `print()` calls
