@@ -108,6 +108,47 @@ frontend developer**, not just merged.
 
 ---
 
+## 4a. Next.js-side specifics (as built, 2026-12-20)
+
+`WayShare-fe`: Next.js 16 App Router, React 19, TypeScript strict, Tailwind v4, TanStack Query 5,
+React Hook Form + Zod, axios. No state library beyond TanStack Query and one modal context.
+
+| Route | Access | Notes |
+|---|---|---|
+| `/` | signed in | Placeholder home ("Your trips and bookings will appear here") |
+| `/profile` | signed in | `ProfileSummary` (name, email, phone) + `SecurityPanel` (change-password modal) |
+| `/login` | guest only | Reads `?reason=registered\|expired\|password-reset` and `?next=` |
+| `/register`, `/forgot-password` | guest only | |
+| `/reset-password` | guest only | Reads `uid`, `token`; `referrer: no-referrer` |
+| `robots.txt`, `sitemap.xml`, `opengraph-image`, icons | public | Everything `noindex` unless `NEXT_PUBLIC_SITE_ENV=production` |
+
+- **Layout:** feature folders (`features/<name>/{api,hooks,lib,types,ui/{atoms,molecules,organisms,templates}}`),
+  shared primitives in `components/ui`, shell in `components/shell`, shared hooks in `hooks/`.
+  Pages are server components that pass `searchParams` to client organisms. All app routes render
+  dynamically because the root layout's `TopBar` reads cookies. No custom `error.tsx`/`not-found.tsx`/`loading.tsx`.
+- **Data layer:** `lib/api.ts` — axios on `/api`, `X-CSRFToken` from the `csrftoken` cookie, 120 s
+  timeout, every failure wrapped in `ApiError`, a global handler when the session is gone (unless a
+  request sets `skipSessionRedirect`), every response parsed with its Zod schema. Query defaults:
+  staleTime 30 s, one retry except 4xx; mutations never retry; `me/` cached 5 min.
+- **Auth on the client:** `proxy.ts` redirects on cookie presence; login → `safeNextPath(next)`;
+  logout and expiry → server action `clearSessionCookies` deletes both cookies, the query cache is
+  cleared, then `/login`. Guest-only paths live in `features/auth/lib/session.ts`.
+- **Forms:** `useApiForm({schema, defaultValues, submit, onSuccess, apiFields})` (RHF + `zodResolver`,
+  `mode: "onTouched"`) and `useFieldBinder` (ids, `aria-invalid`, `aria-describedby`). Server errors
+  map through `apiFields` (snake_case → form path). Client rules mirror Django's and are feedback only.
+- **UI system:** tokens from the prototype in `app/globals.css` (light + dark), native `<dialog>`
+  modal with focus return, notices with `role="status"/"alert"`, skeletons, loading buttons that
+  keep their width, a "still working" notice after 5 s. New modals: `ModalType` + `ModalPropsMap` +
+  the `MODALS` registry.
+- **Types:** `npm run api:types` (openapi-typescript 7.13.0) → `types/api.ts`; request types come
+  from it, response Zod schemas use `satisfies z.ZodType<Schemas[...]>`.
+- **Env:** `NEXT_PUBLIC_SITE_ENV`, `NEXT_PUBLIC_SITE_URL` (required for production builds),
+  `API_ORIGIN` (server only; set it to the local backend — the default is the retired Render URL).
+- **Tooling:** ESLint 9 with `typescript-eslint` `strictTypeChecked`, Prettier (88 cols). No tests,
+  no CI. `npm run typecheck` needs `npx next typegen` (or a build) first on a fresh clone.
+
+---
+
 ## 5. Data architecture
 
 ### Two structural decisions
@@ -176,7 +217,7 @@ Re-verified 2026-12-20 against `WayShare-be@c4cf9f8` and `WayShare-fe@1dd5db3`:
   every call. `endpoint()` only accepts paths from the generated `types/api.ts`, and every response
   is parsed with Zod.
 - **Not present:** service layer, `AuditLog`, background jobs, logging config, error tracking,
-  tests, frontend CI, Postgres support, production settings (removed 2026-11-09).
+  tests, frontend CI, Postgres support, production settings (removed 2026-11-09; no deployment by decision).
 
 ### Request lifecycle (example: change password)
 
@@ -190,18 +231,18 @@ Re-verified 2026-12-20 against `WayShare-be@c4cf9f8` and `WayShare-fe@1dd5db3`:
    (`lib/form-errors.ts`); `403 "Authentication credentials were not provided."` ends the session
    and opens `/login?reason=expired`.
 
-Detail: `BACKEND_GUIDE.md`, `FRONTEND_GUIDE.md`, `API_REFERENCE.md`; issues: `PROJECT_CONTEXT.md`
+Detail: §4a above and `PROJECT_CONTEXT.md` §7, §11; issues: `PROJECT_CONTEXT.md`
 §17.4. Security posture: §8.5.
 
 ---
 
-## 7. Deployment (target — current state unknown, see `PROJECT_CONTEXT.md` §15)
+## 7. Deployment (target — deferred; Docker only for now, see `PROJECT_CONTEXT.md` §15)
 
 | Component | Requirement |
 |---|---|
-| Hosting | UK or EEA region. **Render** (free) from 2026-10-15; production files removed from `main` 2026-11-09 — status unknown |
-| Database | PostgreSQL in a UK/EEA region. **Neon** (free) used from 2026-10-15; `main` is SQLite-only since 2026-11-09 |
-| Environments | dev / staging / prod. **Local + one Render service today** |
+| Hosting | UK or EEA region. **None for now** — Render retired 2026-12-20, Docker only |
+| Database | PostgreSQL in a UK/EEA region. **SQLite in Docker for now** — Neon retired 2026-12-20 |
+| Environments | dev / staging / prod. **Local Docker only today** |
 | Local dev | `docker compose` bringing up Postgres + API + web. **Today:** API + SQLite only |
 | CI | **GitHub Actions** (backend) — Django check, missing migrations, `openapi.json` up to date. **Frontend: no CI** |
 | Error tracking | Configured in phase 0, without logging PII or secrets. **NOT CHOSEN** |
