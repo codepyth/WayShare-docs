@@ -160,38 +160,53 @@ erDiagram
 
 ## 6. What exists today
 
-As of 2026-10-19:
+Re-verified 2026-12-20 against `WayShare-be@c4cf9f8` and `WayShare-fe@1dd5db3`:
 
-- Django 6.1.1 on Python 3.14. **Live on Render** (Gunicorn + WhiteNoise) with **Neon** PostgreSQL;
-  SQLite locally
-- Settings from `.env` via `django-environ`; secret key required, `DEBUG` false unless set
-- DRF + `drf-spectacular` wired: session auth, `IsAuthenticated` by default, committed
-  `openapi.json`; `/api/schema/` and `/api/docs/` when `API_DOCS_ENABLED`
-- Argon2 password hashing
-- One app, `apps.accounts`, with a **scaffolding** `User` model — UUID PK, email login,
-  capability flags, verification timestamps, soft delete. The schema pass finalises it
-- Auth API: `POST /api/accounts/register/`, `login/`, `logout/`, `GET me/` — session cookie
-  (14 days, sliding, `Lax`) + CSRF
-- `LANGUAGE_CODE='en-gb'`, `TIME_ZONE='Europe/London'`, `USE_TZ=True`
-- Public GitHub repo; GitHub Actions CI; HTTPS and secure cookies when `DEBUG` is off. No Docker,
-  staging/production split or tests yet
+- **Backend:** Django 6.1.1 + DRF 3.18.1 on Python 3.14, run locally with Docker (`runserver`) on
+  **SQLite**. Settings from env; secret key required; Argon2; `en-gb` / `Europe/London` / `USE_TZ`.
+- Three apps: `core` (`BaseModel`, soft delete, random references), `accounts` (user + full auth
+  API: register, login, logout, me, change password, password reset), `rides` (places, vehicles,
+  trips, bookings — **models only**, cost-share cap as a DB constraint).
+- **Frontend:** Next.js 16 App Router, TypeScript strict, Tailwind v4, TanStack Query, React Hook
+  Form + Zod, axios. Auth pages, profile and change-password modal, all against the live contract.
+- **The seam as built:** the browser calls only the Next.js origin; `next.config.ts` rewrites
+  `/api/:path*` → `${API_ORIGIN}/api/:path*/` (adding Django's trailing slash); Django's
+  `sessionid` (HttpOnly, Lax) and `csrftoken` become first-party cookies; axios sends
+  `X-CSRFToken` from the cookie; `proxy.ts` redirects on cookie presence only; Django authorises
+  every call. `endpoint()` only accepts paths from the generated `types/api.ts`, and every response
+  is parsed with Zod.
+- **Not present:** service layer, `AuditLog`, background jobs, logging config, error tracking,
+  tests, frontend CI, Postgres support, production settings (removed 2026-11-09).
 
-Detail and issues: `PROJECT_CONTEXT.md` §11 and §17. Security posture: §8.5.
+### Request lifecycle (example: change password)
+
+1. `ChangePasswordForm` → `useApiForm` validates with Zod.
+2. `authApi.changePassword` → axios `POST /api/accounts/change-password` with `X-CSRFToken` and cookies.
+3. Next.js rewrites to `${API_ORIGIN}/api/accounts/change-password/`.
+4. Django: Session → CSRF (Origin must be in `CSRF_TRUSTED_ORIGINS`) → Auth middleware; DRF
+   `SessionAuthentication` + `IsAuthenticated`.
+5. `ChangePasswordView` → `ChangePasswordSerializer` → `set_password`, `update_session_auth_hash`.
+6. `200 {message}` → Zod parse → modal closes. `400` field errors are mapped onto the inputs
+   (`lib/form-errors.ts`); `403 "Authentication credentials were not provided."` ends the session
+   and opens `/login?reason=expired`.
+
+Detail: `BACKEND_GUIDE.md`, `FRONTEND_GUIDE.md`, `API_REFERENCE.md`; issues: `PROJECT_CONTEXT.md`
+§17.4. Security posture: §8.5.
 
 ---
 
-## 7. Deployment (target — live today: Render + Neon, see `PROJECT_CONTEXT.md` §15)
+## 7. Deployment (target — current state unknown, see `PROJECT_CONTEXT.md` §15)
 
 | Component | Requirement |
 |---|---|
-| Hosting | UK or EEA region. **Render** (free) today — region to confirm |
-| Database | PostgreSQL in a UK/EEA region. **Neon** (free) today — region to confirm |
+| Hosting | UK or EEA region. **Render** (free) from 2026-10-15; production files removed from `main` 2026-11-09 — status unknown |
+| Database | PostgreSQL in a UK/EEA region. **Neon** (free) used from 2026-10-15; `main` is SQLite-only since 2026-11-09 |
 | Environments | dev / staging / prod. **Local + one Render service today** |
-| Local dev | `docker compose` bringing up Postgres + API + web, so "works on my machine" stops being a conversation |
-| CI | **GitHub Actions** — Django check, missing migrations, `openapi.json` up to date. Frontend type generation lives in its own repo |
+| Local dev | `docker compose` bringing up Postgres + API + web. **Today:** API + SQLite only |
+| CI | **GitHub Actions** (backend) — Django check, missing migrations, `openapi.json` up to date. **Frontend: no CI** |
 | Error tracking | Configured in phase 0, without logging PII or secrets. **NOT CHOSEN** |
 | Secrets | Environment variables from day one, separate keys per environment, never in the repo |
-| Transport | HTTPS everywhere, HSTS, secure cookies — see `PROJECT_CONTEXT.md` §8.5 |
+| Transport | HTTPS everywhere, HSTS, secure cookies — **regressed on `main`**, see `PROJECT_CONTEXT.md` §8.5 |
 
 ---
 

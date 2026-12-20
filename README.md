@@ -17,8 +17,12 @@ passengers pay a share of the running cost. Not a taxi service, not a courier.
 | Understand how the pieces fit | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Know why something was decided, or rejected | [DECISIONS.md](DECISIONS.md) |
 | See what changed | [CHANGELOG.md](CHANGELOG.md) |
+| Work on the Django API | [BACKEND_GUIDE.md](BACKEND_GUIDE.md) |
+| Work on the Next.js app | [FRONTEND_GUIDE.md](FRONTEND_GUIDE.md) |
+| Look up an endpoint and its frontend caller | [API_REFERENCE.md](API_REFERENCE.md) |
+| Set up, check and ship a change | [DEVELOPMENT_GUIDE.md](DEVELOPMENT_GUIDE.md) |
 
-The other four are short focused views. **Where they disagree with `PROJECT_CONTEXT.md`, that
+The other files are focused views. **Where they disagree with `PROJECT_CONTEXT.md`, that
 file wins.**
 
 > **These files are the WayShare v1 specification** — final and complete. A copy lives in
@@ -33,48 +37,37 @@ file wins.**
 
 ## Status
 
-**Phase 0 (Foundations), in progress.** **Live:** `https://wayshare-be.onrender.com/api/docs/`
-(Render + Neon, CI on GitHub Actions). Public GitHub repo, pushed
-manually. **These docs live in `E:\Life\ws\documents\` (private repo `WayShare-docs`), never in the
-backend repo.** Backend: Waseem (Django +
-DRF). Frontend: separate repo.
+**Phase 0 (Foundations), in progress.** Re-verified against the code on 2026-12-20.
 
-**Exists:** settings from env, DRF + `drf-spectacular` (deny by default), Argon2, register /
-login / logout / me APIs, a committed `openapi.json`, production settings, and a scaffolding
-`User` model that the schema pass finalises. **Before writing an endpoint, read
-`PROJECT_CONTEXT.md` §17.3 (mistakes not to repeat).**
+**Exists:** the full auth slice on both sides (register with 18+, login, logout, me, change
+password, password reset); shared base model with soft delete and random references; the
+places, vehicles, trips and bookings schema with the cost-share cap as a database constraint
+(models only, no API yet); Docker for local work; frontend auth pages and profile on Next.js 16.
 
-**Phase 0 still needs:** change and reset password, local PostgreSQL via `docker compose`
-(deferred), the twelve tables including `AuditLog`, a staging/production split, error tracking,
-a seed script.
+**Deployment:** Render + Neon went live 2026-10-15 (`https://wayshare-be.onrender.com/api/docs/`),
+but the production files were removed from `main` on 2026-11-09, so what is live is **unknown**
+(`PROJECT_CONTEXT.md` §15).
 
-Full state: `PROJECT_CONTEXT.md` §21.
+**Phase 0 still needs:** `AuditLog` and the remaining tables, Postgres, a hardened deployment,
+staging/production split, error tracking, seed script, tests. Priorities from the 2026-12-20
+review: `PROJECT_CONTEXT.md` §17.4 and §22. **Before writing an endpoint, read §17.3.**
 
 ---
 
 ## Running it locally
 
 ```bash
-source ../myenv/Scripts/activate      # Git Bash on Windows
-# or: ..\myenv\Scripts\Activate.ps1   # PowerShell
+# Backend (WayShare-be)
+docker compose up --build             # API http://localhost:8000/api/, Swagger /api/docs/
+docker compose exec api python manage.py createsuperuser
 
-pip install -r requirements.txt
-cp .env.example .env                  # first time only — then set DJANGO_SECRET_KEY
-python manage.py migrate
-python manage.py runserver            # http://127.0.0.1:8000/
+# Frontend (WayShare-fe)
+npm ci && cp .env.example .env.local  # set API_ORIGIN=http://127.0.0.1:8000 for a local backend
+npm run dev                           # http://localhost:3000
 ```
 
-Endpoints today:
-
-- `/admin/` — Django admin
-- `POST /api/accounts/register/`, `login/`, `logout/`, `GET me/` — session auth (writes need `X-CSRFToken`)
-- `/api/schema/`, `/api/docs/` — OpenAPI schema and Swagger UI (when `API_DOCS_ENABLED`; on, on Render)
-
-Regenerate the committed contract after any API change:
-
-```bash
-python manage.py spectacular --format openapi-json --file openapi.json --validate
-```
+Without Docker, setup, checks and the API-change workflow: `DEVELOPMENT_GUIDE.md`. Endpoints:
+`API_REFERENCE.md`.
 
 **Secrets live only in `.env`**, which is gitignored. Add new variable *names* to
 `.env.example`, never values. Full security checklist: `PROJECT_CONTEXT.md` §8.5.
