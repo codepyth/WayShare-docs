@@ -30,7 +30,7 @@ recommendation, not yet accepted).
 | # | Decision | Status | Reason |
 |---|---|---|---|
 | D7 | **Django + DRF**, not FastAPI | **IMPLEMENTED** — DRF wired 2026-10-04 | The reason is phase 2, not phase 1: Django admin gives the admin console — users, trips, bookings, reports, suspend — almost for free, and that is a real line item on the launch gate. Migrations, auth and the ORM are mature. FastAPI is the nicer API experience with a cleaner schema, but means building the admin console yourself |
-| D8 | **PostgreSQL**, UK or EEA region | **ON SERVER** (Neon, 2026-10-15) | *Locally: SQLite fallback until docker compose Postgres.* Also simplifies UK GDPR transfer obligations, and migrating a live database between regions later is miserable |
+| D8 | **PostgreSQL**, UK or EEA region | **NOT IN USE** — Neon retired 2026-12-20; SQLite in Docker | *Next: a Postgres service in docker compose.* Also simplifies UK GDPR transfer obligations, and migrating a live database between regions later is miserable |
 | D9 | **Next.js** frontend | CONFIRMED — not started | |
 | D10 | **Session cookies in Python**, not JWT | CONFIRMED | *The original MVP brief named JWT with refresh rotation.* Sessions and password hashing live in Python. Do not implement auth twice. No tokens in client-side JavaScript |
 | D11 | **Backend in its own public GitHub repo; frontend in a separate repo**; `openapi.json` committed here as the contract. project docs live outside it, in the private `WayShare-docs` repo (`E:\Life\ws\documents\`) | CONFIRMED 2026-10-07 — *replaces the earlier one-repo `/api` + `/web` plan* | Different developers own each side; the repo is public, so the business spec stays local |
@@ -64,7 +64,7 @@ recommendation, not yet accepted).
 | D27 | **Contact details revealed only on acceptance** | CONFIRMED — not implemented | The trip must be able to happen, but not before there is a booking |
 | D28 | **Drivers set their own fare within the cap and may decline anyone** | CONFIRMED | A meaningful part of the worker-status answer once commission starts (*Uber v Aslam*) |
 | D29 | **Next.js as a thin proxy** for phases 1–5 | **CONFIRMED 2026-10-16** by the frontend developer | No CORS, a first-party `SameSite=Lax` session cookie, no tokens in client JS — and phase 6 mobile apps still call Python directly. Requires every frontend origin in `CSRF_TRUSTED_ORIGINS` |
-| D39 | **Render (hosting) + Neon (Postgres) + GitHub Actions (CI)**, free tiers | CONFIRMED 2026-10-14 | Deploys from GitHub, UK/EU regions available, standard industry tooling. Render auto-deploys `main` |
+| D39 | **Render (hosting) + Neon (Postgres) + GitHub Actions (CI)**, free tiers | **RETIRED 2026-12-20** (Render, Neon); GitHub Actions CI stays | Used 2026-10-14 → 2026-12-20. The user stopped and detached the deployment: no deployment for now, Docker is the way the project runs (`PROJECT_CONTEXT.md` §15) |
 | D40 | **Sessions: 14 days, sliding** (`SESSION_COOKIE_AGE`, `SESSION_SAVE_EVERY_REQUEST`) | IMPLEMENTED 2026-10-16 | Active users stay logged in; revocation stays instant. Cost: one session write per request |
 | D41 | **`@extend_schema` only where the inferred contract is wrong** | IMPLEMENTED 2026-10-16 | Register (201) and login (`{user, csrf_token}`) need it; logout does not — the frontend reads only its status |
 | D35 | **Argon2 password hashing**; PBKDF2 kept second only to verify existing hashes | **IMPLEMENTED** 2026-10-04 | The spec asks for Argon2 or bcrypt. Django rehashes old PBKDF2 passwords on next login |
@@ -119,7 +119,7 @@ recommendation, not yet accepted).
 
 | # | Question |
 |---|---|
-| Q1 | **Hosting regions** — Render + Neon chosen (D39); confirm Frankfurt/London and the long-term host before launch |
+| Q1 | **Hosting and regions** — Render + Neon retired 2026-12-20 (D39); choose a UK/EEA host when deployment returns |
 | Q4 | **Background job runner** — Celery + Redis, or lighter. Needed from phase 1 |
 | Q5 | **Transactional email provider** |
 | Q6 | **Error tracking provider** |

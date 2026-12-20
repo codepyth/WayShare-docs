@@ -108,6 +108,47 @@ frontend developer**, not just merged.
 
 ---
 
+## 4a. Next.js-side specifics (as built, 2026-12-20)
+
+`WayShare-fe`: Next.js 16 App Router, React 19, TypeScript strict, Tailwind v4, TanStack Query 5,
+React Hook Form + Zod, axios. No state library beyond TanStack Query and one modal context.
+
+| Route | Access | Notes |
+|---|---|---|
+| `/` | signed in | Placeholder home ("Your trips and bookings will appear here") |
+| `/profile` | signed in | `ProfileSummary` (name, email, phone) + `SecurityPanel` (change-password modal) |
+| `/login` | guest only | Reads `?reason=registered\|expired\|password-reset` and `?next=` |
+| `/register`, `/forgot-password` | guest only | |
+| `/reset-password` | guest only | Reads `uid`, `token`; `referrer: no-referrer` |
+| `robots.txt`, `sitemap.xml`, `opengraph-image`, icons | public | Everything `noindex` unless `NEXT_PUBLIC_SITE_ENV=production` |
+
+- **Layout:** feature folders (`features/<name>/{api,hooks,lib,types,ui/{atoms,molecules,organisms,templates}}`),
+  shared primitives in `components/ui`, shell in `components/shell`, shared hooks in `hooks/`.
+  Pages are server components that pass `searchParams` to client organisms. All app routes render
+  dynamically because the root layout's `TopBar` reads cookies. No custom `error.tsx`/`not-found.tsx`/`loading.tsx`.
+- **Data layer:** `lib/api.ts` — axios on `/api`, `X-CSRFToken` from the `csrftoken` cookie, 120 s
+  timeout, every failure wrapped in `ApiError`, a global handler when the session is gone (unless a
+  request sets `skipSessionRedirect`), every response parsed with its Zod schema. Query defaults:
+  staleTime 30 s, one retry except 4xx; mutations never retry; `me/` cached 5 min.
+- **Auth on the client:** `proxy.ts` redirects on cookie presence; login → `safeNextPath(next)`;
+  logout and expiry → server action `clearSessionCookies` deletes both cookies, the query cache is
+  cleared, then `/login`. Guest-only paths live in `features/auth/lib/session.ts`.
+- **Forms:** `useApiForm({schema, defaultValues, submit, onSuccess, apiFields})` (RHF + `zodResolver`,
+  `mode: "onTouched"`) and `useFieldBinder` (ids, `aria-invalid`, `aria-describedby`). Server errors
+  map through `apiFields` (snake_case → form path). Client rules mirror Django's and are feedback only.
+- **UI system:** tokens from the prototype in `app/globals.css` (light + dark), native `<dialog>`
+  modal with focus return, notices with `role="status"/"alert"`, skeletons, loading buttons that
+  keep their width, a "still working" notice after 5 s. New modals: `ModalType` + `ModalPropsMap` +
+  the `MODALS` registry.
+- **Types:** `npm run api:types` (openapi-typescript 7.13.0) → `types/api.ts`; request types come
+  from it, response Zod schemas use `satisfies z.ZodType<Schemas[...]>`.
+- **Env:** `NEXT_PUBLIC_SITE_ENV`, `NEXT_PUBLIC_SITE_URL` (required for production builds),
+  `API_ORIGIN` (server only; set it to the local backend — the default is the retired Render URL).
+- **Tooling:** ESLint 9 with `typescript-eslint` `strictTypeChecked`, Prettier (88 cols). No tests,
+  no CI. `npm run typecheck` needs `npx next typegen` (or a build) first on a fresh clone.
+
+---
+
 ## 5. Data architecture
 
 ### Two structural decisions
@@ -160,38 +201,53 @@ erDiagram
 
 ## 6. What exists today
 
-As of 2026-10-19:
+Re-verified 2026-12-20 against `WayShare-be@c4cf9f8` and `WayShare-fe@1dd5db3`:
 
-- Django 6.1.1 on Python 3.14. **Live on Render** (Gunicorn + WhiteNoise) with **Neon** PostgreSQL;
-  SQLite locally
-- Settings from `.env` via `django-environ`; secret key required, `DEBUG` false unless set
-- DRF + `drf-spectacular` wired: session auth, `IsAuthenticated` by default, committed
-  `openapi.json`; `/api/schema/` and `/api/docs/` when `API_DOCS_ENABLED`
-- Argon2 password hashing
-- One app, `apps.accounts`, with a **scaffolding** `User` model — UUID PK, email login,
-  capability flags, verification timestamps, soft delete. The schema pass finalises it
-- Auth API: `POST /api/accounts/register/`, `login/`, `logout/`, `GET me/` — session cookie
-  (14 days, sliding, `Lax`) + CSRF
-- `LANGUAGE_CODE='en-gb'`, `TIME_ZONE='Europe/London'`, `USE_TZ=True`
-- Public GitHub repo; GitHub Actions CI; HTTPS and secure cookies when `DEBUG` is off. No Docker,
-  staging/production split or tests yet
+- **Backend:** Django 6.1.1 + DRF 3.18.1 on Python 3.14, run locally with Docker (`runserver`) on
+  **SQLite**. Settings from env; secret key required; Argon2; `en-gb` / `Europe/London` / `USE_TZ`.
+- Three apps: `core` (`BaseModel`, soft delete, random references), `accounts` (user + full auth
+  API: register, login, logout, me, change password, password reset), `rides` (places, vehicles,
+  trips, bookings — **models only**, cost-share cap as a DB constraint).
+- **Frontend:** Next.js 16 App Router, TypeScript strict, Tailwind v4, TanStack Query, React Hook
+  Form + Zod, axios. Auth pages, profile and change-password modal, all against the live contract.
+- **The seam as built:** the browser calls only the Next.js origin; `next.config.ts` rewrites
+  `/api/:path*` → `${API_ORIGIN}/api/:path*/` (adding Django's trailing slash); Django's
+  `sessionid` (HttpOnly, Lax) and `csrftoken` become first-party cookies; axios sends
+  `X-CSRFToken` from the cookie; `proxy.ts` redirects on cookie presence only; Django authorises
+  every call. `endpoint()` only accepts paths from the generated `types/api.ts`, and every response
+  is parsed with Zod.
+- **Not present:** service layer, `AuditLog`, background jobs, logging config, error tracking,
+  tests, frontend CI, Postgres support, production settings (removed 2026-11-09; no deployment by decision).
 
-Detail and issues: `PROJECT_CONTEXT.md` §11 and §17. Security posture: §8.5.
+### Request lifecycle (example: change password)
+
+1. `ChangePasswordForm` → `useApiForm` validates with Zod.
+2. `authApi.changePassword` → axios `POST /api/accounts/change-password` with `X-CSRFToken` and cookies.
+3. Next.js rewrites to `${API_ORIGIN}/api/accounts/change-password/`.
+4. Django: Session → CSRF (Origin must be in `CSRF_TRUSTED_ORIGINS`) → Auth middleware; DRF
+   `SessionAuthentication` + `IsAuthenticated`.
+5. `ChangePasswordView` → `ChangePasswordSerializer` → `set_password`, `update_session_auth_hash`.
+6. `200 {message}` → Zod parse → modal closes. `400` field errors are mapped onto the inputs
+   (`lib/form-errors.ts`); `403 "Authentication credentials were not provided."` ends the session
+   and opens `/login?reason=expired`.
+
+Detail: §4a above and `PROJECT_CONTEXT.md` §7, §11; issues: `PROJECT_CONTEXT.md`
+§17.4. Security posture: §8.5.
 
 ---
 
-## 7. Deployment (target — live today: Render + Neon, see `PROJECT_CONTEXT.md` §15)
+## 7. Deployment (target — deferred; Docker only for now, see `PROJECT_CONTEXT.md` §15)
 
 | Component | Requirement |
 |---|---|
-| Hosting | UK or EEA region. **Render** (free) today — region to confirm |
-| Database | PostgreSQL in a UK/EEA region. **Neon** (free) today — region to confirm |
-| Environments | dev / staging / prod. **Local + one Render service today** |
-| Local dev | `docker compose` bringing up Postgres + API + web, so "works on my machine" stops being a conversation |
-| CI | **GitHub Actions** — Django check, missing migrations, `openapi.json` up to date. Frontend type generation lives in its own repo |
+| Hosting | UK or EEA region. **None for now** — Render retired 2026-12-20, Docker only |
+| Database | PostgreSQL in a UK/EEA region. **SQLite in Docker for now** — Neon retired 2026-12-20 |
+| Environments | dev / staging / prod. **Local Docker only today** |
+| Local dev | `docker compose` bringing up Postgres + API + web. **Today:** API + SQLite only |
+| CI | **GitHub Actions** (backend) — Django check, missing migrations, `openapi.json` up to date. **Frontend: no CI** |
 | Error tracking | Configured in phase 0, without logging PII or secrets. **NOT CHOSEN** |
 | Secrets | Environment variables from day one, separate keys per environment, never in the repo |
-| Transport | HTTPS everywhere, HSTS, secure cookies — see `PROJECT_CONTEXT.md` §8.5 |
+| Transport | HTTPS everywhere, HSTS, secure cookies — **regressed on `main`**, see `PROJECT_CONTEXT.md` §8.5 |
 
 ---
 

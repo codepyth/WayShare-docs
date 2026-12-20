@@ -17,8 +17,9 @@ passengers pay a share of the running cost. Not a taxi service, not a courier.
 | Understand how the pieces fit | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Know why something was decided, or rejected | [DECISIONS.md](DECISIONS.md) |
 | See what changed | [CHANGELOG.md](CHANGELOG.md) |
+| Run the apps, check and ship a change | [Running it locally](#running-it-locally) below |
 
-The other four are short focused views. **Where they disagree with `PROJECT_CONTEXT.md`, that
+The other files are focused views. **Where they disagree with `PROJECT_CONTEXT.md`, that
 file wins.**
 
 > **These files are the WayShare v1 specification** — final and complete. A copy lives in
@@ -33,48 +34,79 @@ file wins.**
 
 ## Status
 
-**Phase 0 (Foundations), in progress.** **Live:** `https://wayshare-be.onrender.com/api/docs/`
-(Render + Neon, CI on GitHub Actions). Public GitHub repo, pushed
-manually. **These docs live in `E:\Life\ws\documents\` (private repo `WayShare-docs`), never in the
-backend repo.** Backend: Waseem (Django +
-DRF). Frontend: separate repo.
+**Phase 0 (Foundations), in progress.** Re-verified against the code on 2026-12-20.
 
-**Exists:** settings from env, DRF + `drf-spectacular` (deny by default), Argon2, register /
-login / logout / me APIs, a committed `openapi.json`, production settings, and a scaffolding
-`User` model that the schema pass finalises. **Before writing an endpoint, read
-`PROJECT_CONTEXT.md` §17.3 (mistakes not to repeat).**
+**Exists:** the full auth slice on both sides (register with 18+, login, logout, me, change
+password, password reset); shared base model with soft delete and random references; the
+places, vehicles, trips and bookings schema with the cost-share cap as a database constraint
+(models only, no API yet); Docker for local work; frontend auth pages and profile on Next.js 16.
 
-**Phase 0 still needs:** change and reset password, local PostgreSQL via `docker compose`
-(deferred), the twelve tables including `AuditLog`, a staging/production split, error tracking,
-a seed script.
+**Deployment:** none for now (decided 2026-12-20). The Render + Neon deployment (live
+2026-10-15 → 2026-12-20) was stopped; the project runs with Docker (`PROJECT_CONTEXT.md` §15).
 
-Full state: `PROJECT_CONTEXT.md` §21.
+**Phase 0 still needs:** `AuditLog` and the remaining tables, Postgres in Docker, seed script,
+tests, logging. Deployment and environments are deferred. Priorities from the 2026-12-20
+review: `PROJECT_CONTEXT.md` §17.4 and §22. **Before writing an endpoint, read §17.3.**
 
 ---
 
 ## Running it locally
 
-```bash
-source ../myenv/Scripts/activate      # Git Bash on Windows
-# or: ..\myenv\Scripts\Activate.ps1   # PowerShell
+Docker is the way the project runs; there is no deployment for now (`PROJECT_CONTEXT.md` §15).
 
-pip install -r requirements.txt
-cp .env.example .env                  # first time only — then set DJANGO_SECRET_KEY
-python manage.py migrate
-python manage.py runserver            # http://127.0.0.1:8000/
+```bash
+# Backend (WayShare-be)
+docker compose up --build             # API http://localhost:8000/api/, Swagger /api/docs/
+docker compose exec api python manage.py createsuperuser
+docker compose logs -f api            # password-reset emails print here
+docker compose down -v                # wipe the database volume
+
+# Frontend (WayShare-fe)
+npm ci && cp .env.example .env.local
+# .env.local: API_ORIGIN=http://127.0.0.1:8000  (the default still points at the retired Render URL)
+npm run dev                           # http://localhost:3000
 ```
 
-Endpoints today:
+The backend's `CSRF_TRUSTED_ORIGINS` must include `http://localhost:3000` (it does in
+`compose.yaml`), or every signed-in write through the proxy fails with "Origin checking failed".
+Without Docker: Python 3.14, `pip install -r requirements.txt`, `cp .env.example .env` and set
+`DJANGO_SECRET_KEY`, then `migrate` and `runserver`.
 
-- `/admin/` — Django admin
-- `POST /api/accounts/register/`, `login/`, `logout/`, `GET me/` — session auth (writes need `X-CSRFToken`)
-- `/api/schema/`, `/api/docs/` — OpenAPI schema and Swagger UI (when `API_DOCS_ENABLED`; on, on Render)
-
-Regenerate the committed contract after any API change:
+### Checks before pushing
 
 ```bash
+# Backend (the same as CI)
+python manage.py check
+python manage.py makemigrations --check --dry-run
 python manage.py spectacular --format openapi-json --file openapi.json --validate
+python manage.py test                 # no tests exist yet
+
+# Frontend (no CI yet)
+npx next typegen && npm run typecheck && npm run lint && npm run format:check && npm run build
 ```
+
+### Changing the API
+
+1. Change models, serializers, views; add `@extend_schema(responses=…)` wherever the response
+   differs from the input serializer or the status is not 200 (§17.3).
+2. `makemigrations` if models changed; regenerate `openapi.json` and commit it with the change.
+3. In the frontend, regenerate `types/api.ts`, add the Zod response schema with
+   `satisfies z.ZodType<Schemas["…"]>`, register the path with `endpoint()` in
+   `features/<x>/api/endpoints.ts`, and map new field names in the form's `apiFields`.
+
+### Code conventions
+
+- Backend: every model inherits `BaseModel`; app code calls `soft_delete()`, never `.delete()`;
+  uniqueness on re-creatable rows is conditional on `deleted_at IS NULL`; money in `*_pence`
+  integers; references via `gen_*_reference` + `UniqueReferenceMixin`; response serializers list
+  fields explicitly; managers called with keyword arguments; public endpoints declare
+  `AllowAny` explicitly; throttles key on a body field or account, not IP (all traffic comes from
+  the Next.js server); `Meta.db_table` names match the ERD.
+- Frontend: one folder per feature; never hand-write API types; every form through `useApiForm` +
+  `useFieldBinder`; page metadata through `createPageMetadata` (signed-in pages `noIndex`); WCAG
+  2.2 AA (labels, `aria-describedby`, visible focus).
+- Branches: backend `wdev` → `main`; frontend `mateen_dev` → `dev` → `master`, by PR.
+- Both code repos are public and gitignore `/docs/`: internal documents live only here.
 
 **Secrets live only in `.env`**, which is gitignored. Add new variable *names* to
 `.env.example`, never values. Full security checklist: `PROJECT_CONTEXT.md` §8.5.

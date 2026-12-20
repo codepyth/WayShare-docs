@@ -104,12 +104,11 @@ will use. There are no new endpoints in this step.
 
 ### Backend
 
-**1. Postgres, in the right region**
+**1. Postgres in Docker**
 
-- [ ] Check the Render service region. App and database must be in the UK or EEA (spec Q1);
-      if it is a US region, move it now, before any data exists.
-- [ ] Render Postgres in the same region; set `DATABASE_URL`.
-- [ ] Local Postgres via `docker compose` (spec phase 0), so local and production match.
+- [ ] Postgres service in `docker compose` (spec phase 0) and `psycopg` in requirements; set
+      `DATABASE_URL`. *(Updated 2026-12-20: Render + Neon were retired; no deployment for now, so
+      hosting regions wait until deployment returns.)*
 
 **2. Shared building blocks**
 
@@ -149,8 +148,7 @@ will use. There are no new endpoints in this step.
 
 ### Done when
 
-- [ ] The backend runs on Postgres in the UK or EEA, locally and on Render, with every
-      table migrated.
+- [ ] The backend runs on Postgres in Docker, with every table migrated.
 - [ ] Register, login, logout and password reset still work end to end against it.
 - [ ] The design-system components are built and reviewed.
 
@@ -158,7 +156,6 @@ Then we write the plan for step C.
 
 ## Decisions needed for step B
 
-- Render region — UK/EEA or not.
 - `WS-` / `BK-` references: random or sequential.
 
 ---

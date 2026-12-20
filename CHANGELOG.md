@@ -8,6 +8,44 @@ Newest first.
 
 ---
 
+## 2026-12-20 — Render + Neon retired; Docker only
+
+**Changed** — the user stopped and detached the Render service and Neon database. No deployment
+for now; the project runs with Docker. `PROJECT_CONTEXT.md` §15 rewritten, D39 retired, deployment
+findings downgraded (§17.4 M8, M9).
+
+## 2026-12-20 — Code review; docs re-verified against the code
+
+**Changed** — `PROJECT_CONTEXT.md` implementation sections (§3, §5, §6, §10, §11, §13, §15, §16,
+§21, §22) rewritten from `WayShare-be@c4cf9f8` and `WayShare-fe@1dd5db3`; §7.5 frontend callers and
+mismatches; §8.5 posture corrected; §17.4 review findings and §20 Q29–Q34 added. `ARCHITECTURE.md`
+§4a (Next.js side) added, §6–7 updated. `README.md` status, local run, checks, API workflow and code
+conventions updated.
+
+## 2026-11-17 — Vehicles, trips, bookings (backend `c4cf9f8`)
+
+**Added** — `Vehicle`, `Trip`, `Booking` models, migration `rides.0003`: cost-share cap as a CHECK
+constraint (`fare_pence × (seats_total + 1) ≤ distance_miles × mileage_rate_pence`), seat range and
+seats-taken checks, one open booking per passenger per trip, unique live registration, search and
+status indexes. No API yet.
+
+## 2026-11-09 — Fully dockerized (backend `e6b344d`, PR #6)
+
+**Changed** — README for Docker; SQLite in a Docker volume. **Removed** — `build.sh`, `gunicorn`,
+`whitenoise`, `psycopg[binary]`, `RENDER_EXTERNAL_HOSTNAME`, `STATIC_ROOT`/WhiteNoise storage, the
+"`DATABASE_URL` required when `DEBUG` is off" rule and the production security block (see
+`PROJECT_CONTEXT.md` §15, §17.4 M8).
+
+## 2026-11-05 — Docker (backend `fb1f99f`, `6ef4d6e`, PRs #4–#5)
+
+**Added** — `Dockerfile`, `compose.yaml` (migrate + `runserver`, volumes for data and media),
+`.dockerignore`.
+
+## 2026-10-26 — Frontend password reset and profile merged (frontend PR #4)
+
+**Added** — `/forgot-password`, `/reset-password`, `/profile` with change-password modal, on
+`master` of `WayShare-fe`.
+
 ## 2026-11-03 — Profile photo and bio
 
 **Added** — `User.avatar` (image, random file name) and `User.bio`; Pillow 13.0.0; media

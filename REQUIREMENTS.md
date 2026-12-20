@@ -15,7 +15,7 @@ shipping at forty per cent.
 ```
 [ ] Limited company registered (£100 online, Companies House) + business bank account
 [ ] ICO data protection fee paid
-[~] Hosting + Postgres in a UK or EEA region — Render + Neon live; regions to confirm
+[ ] Hosting + Postgres in a UK or EEA region — deferred: Render + Neon retired 2026-12-20, Docker only for now
 [~] Repo ✓, CI ✓ — staging/prod split and error tracking still to do
 [ ] COMPLETE database schema for the whole product — later-phase columns nullable
 [x] Real auth: hashed passwords, session cookies, password reset (reset built 2026-10-21; real email provider pending, Q5)
